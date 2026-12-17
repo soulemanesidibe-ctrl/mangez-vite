@@ -28,11 +28,17 @@ Deno.serve(async (req) => {
   }
 
   try {
-    if (event.type === 'payment_intent.succeeded') {
+    if (event.type === 'payment_intent.succeeded' || event.type === 'payment_intent.amount_capturable_updated') {
       const pi = event.data.object as Stripe.PaymentIntent
-      const { data, error } = await admin.rpc('confirm_payment', { p_intent: pi.id, p_account: event.account ?? '', p_amount: pi.amount_received })
+      const account = event.account ?? ''
+      const succeeded = event.type === 'payment_intent.succeeded'
+      const amount = succeeded ? pi.amount_received : pi.amount_capturable
+      // Part d'une commande groupée : circuit propre au groupe (fil fidélité / commandes groupées).
+      const { data, error } = pi.metadata?.kind === 'group_share'
+        ? await admin.rpc('confirm_group_payment', { p_intent: pi.id, p_account: account, p_amount: amount })
+        : await admin.rpc('confirm_payment', { p_intent: pi.id, p_account: account, p_amount: amount, p_status: succeeded ? 'succeeded' : 'authorized' })
       if (error) throw new Error(error.message)
-      if (!data?.ok) console.warn('confirm_payment', pi.id, data?.reason)
+      if (!data?.ok) console.warn('confirm', pi.id, data?.reason)
     } else if (event.type === 'account.updated') {
       const acct = event.data.object as Stripe.Account
       await admin.from('restaurants')
