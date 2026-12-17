@@ -4,7 +4,15 @@ import * as s from '../store.js'
 export const mode = 'local'
 
 export async function loadRestaurant(slug) {
-  return s.getRestaurant(slug)
+  const r = s.getRestaurant(slug)
+  // En démo locale, seul le paiement simulé existe.
+  return r ? { ...r, paymentsEnabled: false, allowTestPayments: true } : r
+}
+export async function startPayment() {
+  return { ok: false, reason: 'payments_disabled' }
+}
+export async function paymentAccount() {
+  throw new Error('Paiement en ligne disponible uniquement avec la base Supabase.')
 }
 export async function loadPublicOrders(restaurant) {
   return s.restaurantOrders(restaurant.id)

@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
+import StripePay, { onlinePaymentsConfigured } from '../components/StripePay.jsx'
 import { allergenLabel } from '../lib/allergens.js'
 import { api } from '../lib/api/index.js'
 import { counterProposal, readyOptions } from '../lib/engine.js'
 import { fmtPrice, fmtTime, minutesUntil } from '../lib/format.js'
 import { useData } from '../lib/useData.js'
 import { useNow } from '../lib/useStore.js'
+
+// Ordre d'une carte de restaurant, quel que soit l'ordre de la base.
+const CATEGORY_ORDER = ['Entrées', 'Plats', 'Accompagnements', 'Desserts', 'Boissons']
 
 const localWatch = api.mode === 'local' ? (cb) => api.watch(null, cb) : undefined
 
@@ -29,6 +33,7 @@ export default function ClientOrder() {
   const [held, setHeld] = useState(null)
   const [customer, setCustomer] = useState({ firstName: '', phone: '' })
   const [allergensSeen, setAllergensSeen] = useState(false)
+  const [intent, setIntent] = useState(null)
 
   const lines = useMemo(
     () =>
@@ -47,7 +52,8 @@ export default function ClientOrder() {
   const total = lines.reduce((s, l) => s + l.priceCents * l.qty, 0)
   const count = lines.reduce((s, l) => s + l.qty, 0)
   const options = lines.length ? readyOptions({ restaurant, orders, lines, nowMs: now }) : []
-  const categories = [...new Set(restaurant.menu.map((m) => m.category))]
+  const rank = (c) => (CATEGORY_ORDER.indexOf(c) + 1 || 99)
+  const categories = [...new Set(restaurant.menu.map((m) => m.category))].sort((a, b) => rank(a) - rank(b))
   const setQty = (id, d) => setCart((c) => ({ ...c, [id]: Math.max(0, (c[id] ?? 0) + d) }))
 
   async function reserve(ms) {
@@ -76,21 +82,35 @@ export default function ClientOrder() {
   async function back() {
     if (held) await api.cancelHeld(held.ref).catch(() => {})
     setHeld(null)
+    setIntent(null)
     reloadLoads()
     setStep(step === 'pay' ? 'time' : 'menu')
+  }
+
+  const online = restaurant.paymentsEnabled && onlinePaymentsConfigured
+  const payMode = online ? 'online' : restaurant.allowTestPayments ? 'test' : 'none'
+
+  function expired() {
+    setHeld(null)
+    setIntent(null)
+    setStep('time')
+    setRefusal({ reason: 'hold_expired' })
   }
 
   async function pay(e) {
     e.preventDefault()
     setBusy(true)
     try {
-      const res = await api.payTest(held.ref, customer)
-      if (!res.ok) {
-        setHeld(null)
-        setStep('time')
-        setRefusal({ reason: 'hold_expired' })
+      if (payMode === 'online') {
+        // Crée le paiement chez Stripe ; le formulaire de carte s'affiche ensuite.
+        const res = await api.startPayment(held.ref, customer)
+        if (!res.ok) return res.reason === 'hold_expired' || res.reason === 'not_held' ? expired() : setRefusal({ reason: res.reason })
+        setRefusal(null)
+        setIntent(res)
         return
       }
+      const res = await api.payTest(held.ref, customer)
+      if (!res.ok) return expired()
       navigate(`/suivi/${held.ref}`)
     } catch {
       setRefusal({ reason: 'network' })
@@ -202,24 +222,45 @@ export default function ClientOrder() {
             <strong>Allergènes de votre commande :</strong>{' '}
             {allergenSet.length ? allergenSet.map(allergenLabel).join(', ') : 'aucun des 14 allergènes réglementaires'}.
             <label className="row" style={{ marginTop: 10 }}>
-              <input type="checkbox" checked={allergensSeen} onChange={(e) => setAllergensSeen(e.target.checked)} />
+              <input type="checkbox" disabled={!!intent} checked={allergensSeen} onChange={(e) => setAllergensSeen(e.target.checked)} />
               <span>J'ai pris connaissance des allergènes</span>
             </label>
           </div>
           <label className="field">
             <span>Prénom</span>
-            <input className="input" required autoComplete="given-name" value={customer.firstName} onChange={(e) => setCustomer({ ...customer, firstName: e.target.value })} />
+            <input className="input" required disabled={!!intent} autoComplete="given-name" value={customer.firstName} onChange={(e) => setCustomer({ ...customer, firstName: e.target.value })} />
           </label>
           <label className="field">
             <span>Téléphone (pour vous prévenir)</span>
-            <input className="input" type="tel" autoComplete="tel" inputMode="tel" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
+            <input className="input" disabled={!!intent} type="tel" autoComplete="tel" inputMode="tel" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
           </label>
-          <div className="notice small">Paiement de test : aucune carte n'est débitée. Le prestataire de paiement agréé sera branché ensuite.</div>
+          {payMode === 'test' && (
+            <div className="notice small">Restaurant de démonstration : paiement simulé, aucune carte n'est débitée.</div>
+          )}
+          {payMode === 'none' && (
+            <div className="alert">Ce restaurant n'a pas encore activé le paiement en ligne. Commandez directement sur place.</div>
+          )}
           {refusal?.reason === 'network' && <div className="alert">Connexion impossible. Réessayez.</div>}
-          <button className="btn block" type="submit" disabled={!allergensSeen || !customer.firstName || busy}>
-            Payer {fmtPrice(total)}
-          </button>
+          {refusal?.reason === 'stripe_error' && <div className="alert">Le service de paiement ne répond pas. Réessayez dans un instant.</div>}
+          {refusal?.reason === 'payments_disabled' && <div className="alert">Le paiement en ligne de ce restaurant est momentanément indisponible.</div>}
+          {!intent && payMode !== 'none' && (
+            <button className="btn block" type="submit" disabled={!allergensSeen || !customer.firstName.trim() || busy}>
+              {payMode === 'online' ? 'Continuer vers le paiement' : `Payer ${fmtPrice(total)}`}
+            </button>
+          )}
         </form>
+      )}
+
+      {step === 'pay' && held && intent && (
+        <section className="ticket" style={{ marginTop: 12 }}>
+          <StripePay
+            account={intent.account}
+            clientSecret={intent.clientSecret}
+            totalCents={total}
+            returnUrl={`${window.location.origin}/suivi/${held.ref}`}
+            onPaid={() => navigate(`/suivi/${held.ref}`)}
+          />
+        </section>
       )}
 
       {step === 'menu' && count > 0 && (

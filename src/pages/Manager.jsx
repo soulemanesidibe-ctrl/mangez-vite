@@ -27,7 +27,8 @@ export default function Manager() {
 function ManagerSpace() {
   const { slug } = useParams()
   const { data: restaurant, loading, reload } = useData(() => api.loadRestaurant(slug), [slug], { watch: (cb) => api.watch(null, cb) })
-  const [tab, setTab] = useState('carte')
+  // Retour de la vérification Stripe : on ouvre directement les réglages.
+  const [tab, setTab] = useState(() => (new URLSearchParams(window.location.search).has('stripe') ? 'reglages' : 'carte'))
   if (loading) return <p>Chargement…</p>
   if (!restaurant) return <p>Restaurant introuvable.</p>
 
@@ -47,7 +48,12 @@ function ManagerSpace() {
       </nav>
       {tab === 'carte' && <Menu restaurant={restaurant} reload={reload} />}
       {tab === 'creneaux' && <Slots restaurant={restaurant} reload={reload} />}
-      {tab === 'reglages' && <Settings restaurant={restaurant} reload={reload} />}
+      {tab === 'reglages' && (
+        <div className="stack">
+          <Payments restaurant={restaurant} reload={reload} />
+          <Settings restaurant={restaurant} reload={reload} />
+        </div>
+      )}
       {tab === 'ventes' && <Sales restaurant={restaurant} reload={reload} />}
     </main>
   )
@@ -162,6 +168,63 @@ function Slots({ restaurant, reload }) {
           )
         })}
       </div>
+    </section>
+  )
+}
+
+// Paiement en ligne : chaque restaurant a son propre compte Stripe, à son nom.
+// Stripe vérifie son identité, encaisse pour lui et lui verse les fonds, frais déduits.
+function Payments({ restaurant, reload }) {
+  const [state, setState] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const supabaseMode = api.mode === 'supabase'
+
+  useEffect(() => {
+    if (!supabaseMode || !restaurant.pspAccountId) return
+    api.paymentAccount(restaurant, 'status').then((s) => { setState(s); if (s.chargesEnabled !== restaurant.paymentsEnabled) reload() }).catch((e) => setError(e.message))
+  }, [restaurant.id])
+
+  const start = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const { url } = await api.paymentAccount(restaurant, 'onboard')
+      window.location.assign(url)
+    } catch (e) {
+      setError(e.message === 'stripe_not_configured' ? 'Le paiement en ligne n\u2019est pas encore configuré sur la plateforme.' : e.message)
+      setBusy(false)
+    }
+  }
+
+  const enabled = restaurant.paymentsEnabled
+  return (
+    <section className="ticket stack" style={{ maxWidth: 560 }}>
+      <h1 style={{ margin: 0, fontSize: 22 }}>Paiement en ligne</h1>
+      {!supabaseMode ? (
+        <p className="small muted" style={{ margin: 0 }}>Disponible avec la base en ligne. En démo locale, le paiement est simulé.</p>
+      ) : enabled ? (
+        <>
+          <span className="chip ready">Actif</span>
+          <p style={{ margin: 0 }}>
+            Vos clients paient par carte à la commande. Stripe vous verse l'argent directement, frais Stripe déduits.
+            {state && state.livemode === false && ' Mode test : aucune carte réelle n\u2019est débitée.'}
+          </p>
+          <a className="btn sm ghost" href="https://dashboard.stripe.com/" target="_blank" rel="noreferrer">Voir mes paiements sur Stripe</a>
+        </>
+      ) : (
+        <>
+          <p style={{ margin: 0 }}>
+            Ouvrez votre compte Stripe pour encaisser en ligne. Stripe vérifie l'identité de l'établissement (Kbis, pièce d'identité, IBAN) ;
+            l'argent est ensuite versé directement sur votre compte bancaire.
+          </p>
+          {restaurant.pspAccountId && <p className="small muted" style={{ margin: 0 }}>Vérification en cours ou incomplète chez Stripe.</p>}
+          <button className="btn" onClick={start} disabled={busy}>
+            {busy ? 'Ouverture de Stripe…' : restaurant.pspAccountId ? 'Reprendre la vérification' : 'Activer le paiement en ligne'}
+          </button>
+        </>
+      )}
+      {error && <div className="alert" role="alert">{error}</div>}
     </section>
   )
 }

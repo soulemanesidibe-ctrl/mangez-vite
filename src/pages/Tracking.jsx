@@ -39,6 +39,9 @@ export default function Tracking() {
       </header>
       <section className="ticket stack">
         <div className="upper muted">{order.restaurantName}</div>
+        {order.status === 'held' && (
+          <div className="notice" role="status">Paiement en cours de confirmation par la banque. Cette page se met à jour toute seule.</div>
+        )}
         {cancelled ? (
           <div className="alert">Cette commande a été annulée.</div>
         ) : done ? (

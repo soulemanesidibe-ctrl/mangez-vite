@@ -43,6 +43,9 @@ export async function loadRestaurant(slug) {
     capacityRules: [],
     closedSlots: (r.closed_slots ?? []).map(ms),
     cashRegister: r.cash_register,
+    paymentsEnabled: Boolean(r.psp_account_id && r.psp_charges_enabled),
+    pspAccountId: r.psp_account_id,
+    allowTestPayments: r.allow_test_payments,
     menu: menu.map(toMenuItem),
   }
 }
@@ -71,6 +74,28 @@ export async function placeOrder({ restaurant, lines, readyMs, mode: m, customer
 
 export async function payTest(ref, customer) {
   return check(await sb.rpc('pay_test', { p_token: ref, p_first_name: customer.firstName, p_phone: customer.phone }))
+}
+// Paiement réel : la fonction serveur crée le paiement Stripe sur le compte du restaurant.
+export async function startPayment(ref, customer) {
+  const { data, error } = await sb.functions.invoke('create-payment', {
+    body: { token: ref, firstName: customer.firstName, phone: customer.phone },
+  })
+  if (error && !data) {
+    const body = await error.context?.json?.().catch(() => null)
+    return body ?? { ok: false, reason: 'network' }
+  }
+  return data
+}
+// Espace gérant : compte Stripe du restaurant (ouverture, vérification, état).
+export async function paymentAccount(restaurant, action) {
+  const { data, error } = await sb.functions.invoke('stripe-connect', {
+    body: { action, slug: restaurant.slug, origin: window.location.origin },
+  })
+  if (error) {
+    const body = await error.context?.json?.().catch(() => null)
+    throw new Error(body?.message || body?.error || error.message)
+  }
+  return data
 }
 export async function cancelHeld(ref) {
   check(await sb.rpc('cancel_held', { p_token: ref }))
