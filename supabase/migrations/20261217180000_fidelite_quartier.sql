@@ -88,6 +88,8 @@ alter table public.orders add column if not exists company_id uuid references pu
 alter table public.orders add column if not exists reward_applied boolean not null default false;
 alter table public.orders add column if not exists group_id uuid references public.order_groups(id) on delete set null;
 alter table public.order_items add column if not exists for_name text;
+-- Une part de commande groupée est une ligne de order_payments (migration 20261217170000).
+alter table public.order_payments add column if not exists group_member_id uuid references public.group_members(id) on delete set null;
 
 -- ── Sécurité d'accès ──────────────────────────────────────────────────────────────────
 alter table public.loyalty_cards enable row level security;
@@ -178,7 +180,8 @@ begin
   if o.id is null or o.status <> 'held' or o.hold_until < now() then
     return jsonb_build_object('ok', false, 'reason', 'not_held');
   end if;
-  if o.payment_intent_id is not null or o.group_id is not null then
+  if o.payment_intent_id is not null or o.group_id is not null
+     or exists (select 1 from public.order_payments p where p.order_id = o.id and p.status <> 'canceled') then
     return jsonb_build_object('ok', false, 'reason', 'locked');
   end if;
   select * into r from public.restaurants where id = o.restaurant_id;
@@ -533,14 +536,25 @@ begin
 end $$;
 
 create or replace function public.set_group_intent(p_member uuid, p_intent text) returns void
-language sql security definer set search_path = public as $$
-  update public.group_members set payment_intent_id = p_intent where id = p_member and paid_at is null
-$$;
+language plpgsql security definer set search_path = public as $$
+declare m public.group_members; g public.order_groups;
+begin
+  select * into m from public.group_members where id = p_member and paid_at is null for update;
+  if m.id is null then return; end if;
+  select * into g from public.order_groups where id = m.group_id;
+  update public.order_payments set status = 'canceled'
+   where group_member_id = m.id and status = 'pending' and payment_intent_id is distinct from p_intent;
+  update public.group_members set payment_intent_id = p_intent where id = m.id;
+  insert into public.order_payments (order_id, restaurant_id, payment_intent_id, kind, amount_cents, capture_manual, group_member_id)
+  select o.id, o.restaurant_id, p_intent, 'card', m.share_cents, false, m.id
+    from public.orders o where o.id = g.order_id and o.status = 'held'
+  on conflict (payment_intent_id) do nothing;
+end $$;
 
 -- Appelée par le webhook Stripe (metadata.kind = 'group_share'), signature vérifiée en amont.
 create or replace function public.confirm_group_payment(p_intent text, p_account text, p_amount int) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare m public.group_members; r public.restaurants;
+declare m public.group_members; r public.restaurants; o public.orders;
 begin
   select * into m from public.group_members where payment_intent_id = p_intent for update;
   if m.id is null then return jsonb_build_object('ok', false, 'reason', 'unknown_intent'); end if;
@@ -548,7 +562,13 @@ begin
   if r.psp_account_id is distinct from p_account or p_amount <> m.share_cents then
     return jsonb_build_object('ok', false, 'reason', 'mismatch');
   end if;
-  return public.mv_group_share_paid(m.id);
+  select o2.* into o from public.orders o2 join public.order_groups g on g.order_id = o2.id where g.id = m.group_id;
+  update public.group_members
+     set paid_at = coalesce(paid_at, now()), refund_due = (o.status = 'cancelled' and o.paid_at is null)
+   where id = m.id;
+  update public.orders set hold_until = greatest(hold_until, now() + interval '10 minutes') where id = o.id and status = 'held';
+  -- La règle commune (somme des parts ≥ total) fait passer la commande en cuisine.
+  return public.confirm_payment(p_intent, p_account, p_amount, 'succeeded');
 end $$;
 
 -- ── Rappel avant midi ─────────────────────────────────────────────────────────────────
@@ -587,23 +607,21 @@ $$;
 select cron.schedule('mv-purge-loyalty', '17 3 * * *', $$select public.mv_purge_loyalty()$$);
 
 -- ── Droits d'exécution ────────────────────────────────────────────────────────────────
-revoke execute on all functions in schema public from public, anon, authenticated;
-grant execute on function public.member_role(uuid) to anon, authenticated;
-grant execute on function public.mv_slot(timestamptz) to anon, authenticated;
-grant execute on function public.mv_setting(public.restaurants, text, numeric) to anon, authenticated;
-grant execute on function public.mv_active(public.orders) to anon, authenticated;
+-- Les fonctions SECURITY DEFINER sont exécutables par PUBLIC par défaut : on ferme tout, puis on ouvre.
+revoke execute on function
+  public.mv_loyalty(public.restaurants), public.mv_card_stamps(public.loyalty_cards), public.mv_credit_card(uuid, boolean),
+  public.mv_orders_on_paid(), public.apply_benefits(uuid, uuid, text, boolean), public.loyalty_card(uuid),
+  public.loyalty_join(uuid, text, text, boolean, text, text), public.loyalty_update(uuid, text, boolean, text),
+  public.loyalty_forget(uuid), public.mv_group_lines(uuid, jsonb), public.group_create(text, text, text),
+  public.group_join(uuid, text), public.group_set_lines(uuid, jsonb, uuid), public.group_leave(uuid),
+  public.group_view(uuid, uuid), public.group_lock(uuid, timestamptz, text, text), public.group_unlock(uuid),
+  public.group_cover_rest(uuid), public.mv_group_share_paid(uuid), public.group_pay_test(uuid, uuid),
+  public.prepare_group_payment(uuid, uuid), public.set_group_intent(uuid, text),
+  public.confirm_group_payment(text, text, int), public.reminder_batch(), public.mv_purge_loyalty()
+from public, anon, authenticated;
+
 grant execute on function public.mv_loyalty(public.restaurants) to anon, authenticated;
 grant execute on function public.mv_card_stamps(public.loyalty_cards) to anon, authenticated;
-grant execute on function public.public_load(text) to anon, authenticated;
-grant execute on function public.place_order(text, jsonb, timestamptz, text, text, text) to anon, authenticated;
-grant execute on function public.pay_test(uuid, text, text) to anon, authenticated;
-grant execute on function public.cancel_held(uuid) to anon, authenticated;
-grant execute on function public.order_by_token(uuid) to anon, authenticated;
-grant execute on function public.client_eta(uuid, int, int) to anon, authenticated;
-grant execute on function public.client_arrived(uuid) to anon, authenticated;
-grant execute on function public.tick_orders(uuid) to authenticated;
-grant execute on function public.set_cashed(uuid, boolean) to authenticated;
-grant execute on function public.advance_order(uuid, public.order_status) to authenticated;
 grant execute on function public.apply_benefits(uuid, uuid, text, boolean) to anon, authenticated;
 grant execute on function public.loyalty_card(uuid) to anon, authenticated;
 grant execute on function public.loyalty_join(uuid, text, text, boolean, text, text) to anon, authenticated;
@@ -618,9 +636,6 @@ grant execute on function public.group_lock(uuid, timestamptz, text, text) to an
 grant execute on function public.group_unlock(uuid) to anon, authenticated;
 grant execute on function public.group_cover_rest(uuid) to anon, authenticated;
 grant execute on function public.group_pay_test(uuid, uuid) to anon, authenticated;
-grant execute on function public.prepare_payment(uuid, text, text) to service_role;
-grant execute on function public.set_payment_intent(uuid, text) to service_role;
-grant execute on function public.confirm_payment(text, text, int) to service_role;
 grant execute on function public.prepare_group_payment(uuid, uuid) to service_role;
 grant execute on function public.set_group_intent(uuid, text) to service_role;
 grant execute on function public.confirm_group_payment(text, text, int) to service_role;
