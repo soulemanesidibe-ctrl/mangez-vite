@@ -112,7 +112,17 @@ export default function ClientOrder() {
         <section className="ticket">
           <h1 style={{ margin: '0 0 4px' }}>{restaurant.name}</h1>
           <p className="muted small" style={{ margin: 0 }}>{restaurant.address}</p>
+          {restaurant.orderingSuspended && (
+            <div className="notice" role="status" style={{ marginTop: 12 }}>
+              La commande en ligne est momentanément indisponible dans ce restaurant. La carte reste consultable.
+            </div>
+          )}
           <p style={{ margin: '12px 0 0' }}>Choisissez vos plats, puis l'heure à laquelle vous voulez les trouver prêts.</p>
+          {restaurant.orderingSuspended && (
+            <div className="notice" role="status" style={{ marginTop: 12 }}>
+              La commande en ligne est momentanément indisponible dans ce restaurant. La carte reste consultable.
+            </div>
+          )}
           {categories.map((cat) => (
             <div key={cat}>
               <hr className="cut" />
@@ -161,6 +171,7 @@ export default function ClientOrder() {
           {refusal?.reason === 'too_soon' && <div className="alert">Cet horaire est trop proche pour préparer votre commande. Choisissez un horaire suivant.</div>}
           {refusal?.reason === 'menu_changed' && <div className="alert">La carte vient de changer (plat épuisé ?). Revenez au panier pour vérifier.</div>}
           {refusal?.reason === 'network' && <div className="alert">Connexion impossible. Vérifiez votre réseau et réessayez.</div>}
+          {refusal?.reason === 'suspended' && <div className="alert">La commande en ligne est momentanément indisponible dans ce restaurant.</div>}
           {options.length === 0 ? (
             <div className="notice">Aucun horaire disponible pour le moment. Revenez pour le prochain service.</div>
           ) : (

@@ -1,0 +1,50 @@
+\set ON_ERROR_STOP 0
+grant all on all tables in schema public to anon, authenticated;
+grant all on all sequences in schema public to anon, authenticated;
+insert into auth.users values ('00000000-0000-0000-0000-00000000000a','admin@mv.test'),('00000000-0000-0000-0000-00000000000b','gerant@demo.test');
+insert into platform_admins values ('00000000-0000-0000-0000-00000000000a');
+insert into restaurant_members select id,'00000000-0000-0000-0000-00000000000b','manager' from restaurants;
+-- anon
+set role anon;
+select 'anon sees subs', count(*) from subscriptions;
+select admin_overview();
+reset role;
+-- manager
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select 'mgr sees subs', count(*) from subscriptions;
+select 'mgr sees codes', count(*) from promo_codes;
+select admin_overview();
+update restaurants set ordering_suspended = true;
+select admin_create_code('HACK','trial',30,null,null,null,null,null);
+reset role;
+-- admin
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select jsonb_array_length(admin_overview());
+select admin_create_code('PILOTE-2027','trial',60,null,null,1,null,'pilotes');
+select admin_create_code('REMISE-50','discount',null,50,3,null,now() - interval '1 day',null);
+select admin_create_code('bad code!','trial',10,null,null,null,null,null);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select redeem_promo_code((select id from restaurants limit 1), 'pilote-2027');
+select redeem_promo_code((select id from restaurants limit 1), 'PILOTE-2027');
+select redeem_promo_code((select id from restaurants limit 1), 'REMISE-50');
+select redeem_promo_code((select id from restaurants limit 1), 'NOPE');
+select status, trial_ends_at::date from subscriptions;
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select admin_set_subscription((select id from restaurants limit 1),'suspended',null,null,'Essentiel',4900,'impayé',null);
+select ordering_suspended from restaurants;
+reset role;
+set role anon;
+select place_order('chez-demo', (select jsonb_agg(jsonb_build_object('itemId', id, 'qty', 1)) from (select id from menu_items where available limit 1) x), now() + interval '2 hours', 'emporter', 'Léa', '');
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select admin_set_subscription((select id from restaurants limit 1),'active',null,now()+interval '1 month','Essentiel',4900,null,null);
+select admin_set_subscription((select id from restaurants limit 1),'cancelled',null,null,null,null,null,null);
+select jsonb_pretty(admin_overview());
+select action, details from admin_audit order by id;
+reset role;
+set role anon;
+select (place_order('chez-demo', (select jsonb_agg(jsonb_build_object('itemId', id, 'qty', 1)) from (select id from menu_items where available limit 1) x), now() + interval '2 hours', 'emporter', 'Léa', ''))->>'ok';
+reset role;
+delete from admin_audit;
