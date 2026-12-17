@@ -73,7 +73,7 @@ export default function LoyaltyCard() {
       </header>
       <section className="ticket stack">
         <h1 style={{ margin: 0 }}>Bonjour {card.firstName}</h1>
-        <StampCard stamps={status.stamps} goal={settings.goal} settings={settings} />
+        <StampCard stamps={status.stamps} goal={settings.goal} settings={settings} expiresAt={card.stampsExpireAt} />
         {card.stampsExpireAt && status.stamps > 0 && (
           <p className="small muted" style={{ margin: 0 }}>Vos tampons restent valables jusqu'au {fmtDay(card.stampsExpireAt)} ; chaque passage prolonge ce délai.</p>
         )}

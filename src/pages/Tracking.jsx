@@ -143,7 +143,7 @@ function Loyalty({ order, orderRef }) {
     const st = cardStatus(card, s, Date.now())
     return (
       <section className="ticket stack" style={{ marginTop: 24 }}>
-        <StampCard stamps={st.stamps} goal={s.goal} settings={s} compact />
+        <StampCard stamps={st.stamps} goal={s.goal} settings={s} expiresAt={card.stampsExpireAt} compact />
         <Link className="small" to={`/carte/${token}`}>Gérer ma carte et mes rappels</Link>
       </section>
     )

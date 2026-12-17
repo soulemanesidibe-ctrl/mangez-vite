@@ -299,6 +299,9 @@ function GroupPayment({ restaurant, view, token, memberToken, isOrganizer, reloa
   const unpaid = view.members.filter((m) => m.shareCents > 0 && !m.paid)
   const me = view.members.find((m) => m.isMe)
   const anyPaid = view.members.some((m) => m.paid)
+  const payers = view.members.filter((m) => m.shareCents > 0)
+  const paidCount = payers.filter((m) => m.paid).length
+  const remaining = unpaid.reduce((sum, m) => sum + m.shareCents, 0)
 
   useEffect(() => {
     if (view.orderStatus === 'scheduled') navigate(`/suivi/${view.orderToken}`)
@@ -348,6 +351,10 @@ function GroupPayment({ restaurant, view, token, memberToken, isOrganizer, reloa
       <div className="row between" style={{ fontWeight: 900 }}>
         <span>Total TTC du groupe</span>
         <span className="mono">{fmtPrice(view.total)}</span>
+      </div>
+      <div className="row between" aria-live="polite">
+        <span>Reste à payer · {paidCount} sur {payers.length} ont payé</span>
+        <span className="mono">{fmtPrice(remaining)}</span>
       </div>
       <div className="notice small">
         <strong>Allergènes :</strong> chacun les a vus en choisissant ses plats. Ils figurent aussi sur le bon de cuisine.
