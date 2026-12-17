@@ -211,6 +211,7 @@ function Payments({ restaurant, reload }) {
             {state && state.livemode === false && ' Mode test : aucune carte réelle n\u2019est débitée.'}
           </p>
           <a className="btn sm ghost" href="https://dashboard.stripe.com/" target="_blank" rel="noreferrer">Voir mes paiements sur Stripe</a>
+          <MealVouchers restaurant={restaurant} reload={reload} />
         </>
       ) : (
         <>
@@ -226,6 +227,45 @@ function Payments({ restaurant, reload }) {
       )}
       {error && <div className="alert" role="alert">{error}</div>}
     </section>
+  )
+}
+
+// Titres-restaurant : l'établissement doit être agréé par la CNTR, avoir un contrat avec chaque
+// émetteur et un SIRET provisionné chez Stripe. Les émetteurs versent l'argent hors Stripe.
+function MealVouchers({ restaurant, reload }) {
+  const [siret, setSiret] = useState(restaurant.siret)
+  const [on, setOn] = useState(restaurant.mealVouchersOptIn)
+  const [msg, setMsg] = useState(null)
+  const valid = siret === '' || /^[0-9]{14}$/.test(siret)
+  const save = async () => {
+    try {
+      await api.saveRestaurantSettings(restaurant, { siret, mealVouchersOptIn: on && siret !== '' })
+      await reload()
+      setMsg('Enregistré.')
+    } catch (e) {
+      setMsg(e.message)
+    }
+  }
+  return (
+    <div className="stack" style={{ borderTop: '1px dashed currentColor', paddingTop: 12 }}>
+      <h2 style={{ margin: 0, fontSize: 18 }}>Titres-restaurant</h2>
+      <p className="small" style={{ margin: 0 }}>
+        Pour accepter Pluxee, Bimpli ou Up en ligne : agrément de la{' '}
+        <a href="https://www.cntr.fr/" target="_blank" rel="noreferrer">Commission nationale des titres-restaurant</a>,
+        contrat avec chaque émetteur, puis SIRET de l'établissement déclaré à Stripe. Plafond légal : 25 € par jour et par salarié.
+      </p>
+      <label className="field">
+        <span>SIRET de l'établissement (14 chiffres)</span>
+        <input className="input mono" inputMode="numeric" value={siret} onChange={(e) => { setMsg(null); setSiret(e.target.value.replace(/\s/g, '')) }} />
+      </label>
+      {!valid && <div className="alert">Le SIRET compte 14 chiffres.</div>}
+      <label className="row">
+        <input type="checkbox" checked={on} onChange={(e) => { setMsg(null); setOn(e.target.checked) }} />
+        <span>Proposer le paiement par titre-restaurant</span>
+      </label>
+      <button className="btn sm" onClick={save} disabled={!valid}>Enregistrer</button>
+      {msg && <p className="small" role="status" style={{ margin: 0 }}>{msg}</p>}
+    </div>
   )
 }
 

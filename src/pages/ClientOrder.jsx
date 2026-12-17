@@ -6,6 +6,7 @@ import { allergenLabel } from '../lib/allergens.js'
 import { api } from '../lib/api/index.js'
 import { counterProposal, readyOptions } from '../lib/engine.js'
 import { fmtPrice, fmtTime, minutesUntil } from '../lib/format.js'
+import { MEAL_VOUCHER_DAILY_CAP_CENTS, mealVoucherCents } from '../lib/payment.js'
 import { useData } from '../lib/useData.js'
 import { useNow } from '../lib/useStore.js'
 
@@ -34,6 +35,9 @@ export default function ClientOrder() {
   const [customer, setCustomer] = useState({ firstName: '', phone: '' })
   const [allergensSeen, setAllergensSeen] = useState(false)
   const [intent, setIntent] = useState(null)
+  const [partIndex, setPartIndex] = useState(0)
+  const [useMeal, setUseMeal] = useState(false)
+  const [mealEuros, setMealEuros] = useState('')
 
   const lines = useMemo(
     () =>
@@ -83,12 +87,22 @@ export default function ClientOrder() {
     if (held) await api.cancelHeld(held.ref).catch(() => {})
     setHeld(null)
     setIntent(null)
+    setPartIndex(0)
     reloadLoads()
     setStep(step === 'pay' ? 'time' : 'menu')
   }
 
   const online = restaurant.paymentsEnabled && onlinePaymentsConfigured
   const payMode = online ? 'online' : restaurant.allowTestPayments ? 'test' : 'none'
+
+  const mealMax = Math.min(MEAL_VOUCHER_DAILY_CAP_CENTS, total)
+  const mealCents = online && restaurant.mealVouchersEnabled && useMeal ? mealVoucherCents(mealEuros, total) : 0
+
+  async function changeSplit() {
+    await api.cancelPayment(held.ref)
+    setIntent(null)
+    setPartIndex(0)
+  }
 
   function expired() {
     setHeld(null)
@@ -103,9 +117,10 @@ export default function ClientOrder() {
     try {
       if (payMode === 'online') {
         // Crée le paiement chez Stripe ; le formulaire de carte s'affiche ensuite.
-        const res = await api.startPayment(held.ref, customer)
+        const res = await api.startPayment(held.ref, customer, mealCents)
         if (!res.ok) return res.reason === 'hold_expired' || res.reason === 'not_held' ? expired() : setRefusal({ reason: res.reason })
         setRefusal(null)
+        setPartIndex(0)
         setIntent(res)
         return
       }
@@ -243,6 +258,29 @@ export default function ClientOrder() {
           {refusal?.reason === 'network' && <div className="alert">Connexion impossible. Réessayez.</div>}
           {refusal?.reason === 'stripe_error' && <div className="alert">Le service de paiement ne répond pas. Réessayez dans un instant.</div>}
           {refusal?.reason === 'payments_disabled' && <div className="alert">Le paiement en ligne de ce restaurant est momentanément indisponible.</div>}
+          {(refusal?.reason === 'meal_vouchers_unavailable' || refusal?.reason === 'meal_vouchers_disabled') && (
+            <div className="alert">Le paiement par titre-restaurant est indisponible pour le moment. Réglez par carte bancaire.</div>
+          )}
+          {online && restaurant.mealVouchersEnabled && !intent && (
+            <div className="notice small stack">
+              <label className="row">
+                <input type="checkbox" checked={useMeal} onChange={(e) => { setUseMeal(e.target.checked); if (!mealEuros) setMealEuros((mealMax / 100).toFixed(2).replace('.', ',')) }} />
+                <span>Payer une partie avec ma carte titre-restaurant</span>
+              </label>
+              {useMeal && (
+                <>
+                  <label className="field">
+                    <span>Montant en titre-restaurant (25 € maximum par jour)</span>
+                    <input className="input mono" inputMode="decimal" value={mealEuros} onChange={(e) => setMealEuros(e.target.value)} />
+                  </label>
+                  <span>
+                    Titre-restaurant <span className="mono">{fmtPrice(mealCents)}</span> · carte bancaire{' '}
+                    <span className="mono">{fmtPrice(total - mealCents)}</span>. Les montants sont réservés maintenant et débités au lancement en cuisine.
+                  </span>
+                </>
+              )}
+            </div>
+          )}
           {!intent && payMode !== 'none' && (
             <button className="btn block" type="submit" disabled={!allergensSeen || !customer.firstName.trim() || busy}>
               {payMode === 'online' ? 'Continuer vers le paiement' : `Payer ${fmtPrice(total)}`}
@@ -251,14 +289,22 @@ export default function ClientOrder() {
         </form>
       )}
 
-      {step === 'pay' && held && intent && (
-        <section className="ticket" style={{ marginTop: 12 }}>
+      {step === 'pay' && held && intent && intent.parts[partIndex] && (
+        <section className="ticket stack" style={{ marginTop: 12 }}>
+          <div className="row between">
+            <strong>
+              {intent.parts.length > 1 && `${partIndex + 1}/${intent.parts.length} · `}
+              {intent.parts[partIndex].kind === 'meal_voucher' ? 'Carte titre-restaurant' : 'Carte bancaire'}
+            </strong>
+            {intent.parts.length > 1 && <button type="button" className="btn sm ghost" onClick={changeSplit}>Modifier la répartition</button>}
+          </div>
           <StripePay
+            key={intent.parts[partIndex].clientSecret}
             account={intent.account}
-            clientSecret={intent.clientSecret}
-            totalCents={total}
+            clientSecret={intent.parts[partIndex].clientSecret}
+            totalCents={intent.parts[partIndex].amountCents}
             returnUrl={`${window.location.origin}/suivi/${held.ref}`}
-            onPaid={() => navigate(`/suivi/${held.ref}`)}
+            onPaid={() => (partIndex + 1 < intent.parts.length ? setPartIndex(partIndex + 1) : navigate(`/suivi/${held.ref}`))}
           />
         </section>
       )}

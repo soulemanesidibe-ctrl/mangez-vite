@@ -46,6 +46,9 @@ export async function loadRestaurant(slug) {
     paymentsEnabled: Boolean(r.psp_account_id && r.psp_charges_enabled),
     pspAccountId: r.psp_account_id,
     allowTestPayments: r.allow_test_payments,
+    mealVouchersEnabled: Boolean(r.meal_vouchers_enabled && r.siret),
+    mealVouchersOptIn: r.meal_vouchers_enabled,
+    siret: r.siret ?? '',
     menu: menu.map(toMenuItem),
   }
 }
@@ -76,9 +79,10 @@ export async function payTest(ref, customer) {
   return check(await sb.rpc('pay_test', { p_token: ref, p_first_name: customer.firstName, p_phone: customer.phone }))
 }
 // Paiement réel : la fonction serveur crée le paiement Stripe sur le compte du restaurant.
-export async function startPayment(ref, customer) {
+// mealCents : part réglée avec une carte titre-restaurant (0 = tout en carte bancaire).
+export async function startPayment(ref, customer, mealCents = 0) {
   const { data, error } = await sb.functions.invoke('create-payment', {
-    body: { token: ref, firstName: customer.firstName, phone: customer.phone },
+    body: { token: ref, firstName: customer.firstName, phone: customer.phone, mealCents },
   })
   if (error && !data) {
     const body = await error.context?.json?.().catch(() => null)
@@ -97,7 +101,12 @@ export async function paymentAccount(restaurant, action) {
   }
   return data
 }
+// Libère les fonds déjà réservés (titre-restaurant) quand le client revient en arrière.
+export async function cancelPayment(ref) {
+  await sb.functions.invoke('create-payment', { body: { token: ref, action: 'cancel' } }).catch(() => {})
+}
 export async function cancelHeld(ref) {
+  await cancelPayment(ref)
   check(await sb.rpc('cancel_held', { p_token: ref }))
 }
 export async function loadOrder(ref) {
@@ -117,7 +126,7 @@ export async function clientArrived(ref) {
 export async function loadOrders(restaurant) {
   const since = new Date(Date.now() - 24 * 3600e3).toISOString()
   const rows = check(
-    await sb.from('orders').select('*, order_items(*)').eq('restaurant_id', restaurant.id).gte('created_at', since).order('launch_at'),
+    await sb.from('orders').select('*, order_items(*), order_payments(kind, amount_cents, status, capture_manual)').eq('restaurant_id', restaurant.id).gte('created_at', since).order('launch_at'),
   )
   return rows.map((o) => ({
     id: o.id,
@@ -135,13 +144,21 @@ export async function loadOrders(restaurant) {
     cashedInRegister: o.cashed_in_register,
     arrivedAt: ms(o.arrived_at),
     paidAt: ms(o.paid_at),
+    payments: (o.order_payments ?? []).filter((p) => p.status === 'authorized' || p.status === 'succeeded')
+      .map((p) => ({ kind: p.kind, amountCents: p.amount_cents, captured: p.status === 'succeeded' })),
+    needsCapture: (o.order_payments ?? []).some((p) => p.status === 'authorized' && p.capture_manual),
     lines: o.order_items.map((i) => ({ itemId: i.menu_item_id, name: i.name, qty: i.qty, priceCents: i.unit_price_cents, allergens: i.allergens })),
   }))
 }
 
 const NEXT = { to_launch: 'preparing', scheduled: 'preparing', preparing: 'ready', ready: 'handed_over' }
 export async function advance(order) {
-  check(await sb.rpc('advance_order', { p_order: order.id, p_to: NEXT[order.status] }))
+  const to = NEXT[order.status]
+  check(await sb.rpc('advance_order', { p_order: order.id, p_to: to }))
+  // Titre-restaurant : les fonds réservés sont encaissés dès le lancement (fin de l'annulation gratuite).
+  if (order.needsCapture && (to === 'preparing' || to === 'handed_over')) {
+    await sb.functions.invoke('capture-payments', { body: { orderId: order.id } }).catch(() => {})
+  }
 }
 export async function setCashed(order, value) {
   check(await sb.rpc('set_cashed', { p_order: order.id, p_value: value }))
@@ -155,6 +172,8 @@ export async function saveRestaurantSettings(restaurant, patch) {
   if (patch.settings) row.settings = patch.settings
   if (patch.closedSlots) row.closed_slots = patch.closedSlots.map(iso)
   if (patch.cashRegister) row.cash_register = patch.cashRegister
+  if (patch.siret !== undefined) row.siret = patch.siret || null
+  if (patch.mealVouchersOptIn !== undefined) row.meal_vouchers_enabled = patch.mealVouchersOptIn
   check(await sb.from('restaurants').update(row).eq('id', restaurant.id))
 }
 

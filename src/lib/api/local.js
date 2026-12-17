@@ -8,6 +8,7 @@ export async function loadRestaurant(slug) {
   // En démo locale, seul le paiement simulé existe.
   return r ? { ...r, paymentsEnabled: false, allowTestPayments: true } : r
 }
+export async function cancelPayment() {}
 export async function startPayment() {
   return { ok: false, reason: 'payments_disabled' }
 }

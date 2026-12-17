@@ -104,6 +104,11 @@ export default function Tracking() {
           <span>Payé</span>
           <span className="mono">{fmtPrice(order.totalCents)}</span>
         </div>
+        {order.mealVoucherCents > 0 && (
+          <div className="small muted">
+            Dont <span className="mono">{fmtPrice(order.mealVoucherCents)}</span> en titre-restaurant, débités au lancement en cuisine.
+          </div>
+        )}
         <p className="small muted" style={{ margin: 0 }}>
           Gardez cette page ouverte : elle se met à jour toute seule. Annulation gratuite tant que la cuisine n'a pas lancé la préparation (règle à confirmer).
         </p>
