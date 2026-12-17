@@ -228,7 +228,7 @@ function Restaurants({ rows, reload, now, focus }) {
         </div>
       ) : (
         <div className="table-wrap">
-          <table className="adm-table">
+          <table className="adm-table stack-table">
             <caption className="sr-only">Restaurants clients et abonnements</caption>
             <thead>
               <tr>
@@ -246,20 +246,20 @@ function Restaurants({ rows, reload, now, focus }) {
                 const due = dueLine(r, now)
                 return [
                   <tr key={r.id} className={isOpen ? 'open' : ''}>
-                    <td>
+                    <td data-label="Restaurant">
                       <strong>{r.name}</strong>
                       <span className="sub">/{r.slug}{r.address ? ` · ${r.address}` : ''}</span>
                     </td>
-                    <td>
+                    <td data-label="Statut">
                       <StatusChip row={r} now={now} />
                       {due && <span className="due">{due}</span>}
                     </td>
-                    <td>
+                    <td data-label="Formule">
                       {r.plan ?? '—'}
                       {r.monthlyPriceCents != null && <span className="sub">{fmtPrice(r.monthlyPriceCents)} / mois{r.discountPct > 0 && r.discountUntil > now ? ` · −${r.discountPct} %` : ''}</span>}
                     </td>
-                    <td className="num">{r.orders30d ?? 0}</td>
-                    <td className="mono small">{r.codes?.length ? r.codes.join(', ') : '—'}</td>
+                    <td className="num" data-label="Commandes 30 j">{r.orders30d ?? 0}</td>
+                    <td className="mono small" data-label="Codes">{r.codes?.length ? r.codes.join(', ') : '—'}</td>
                     <td style={{ textAlign: 'right' }}>
                       <button className={`btn sm ${isOpen ? '' : 'ghost'}`} aria-expanded={isOpen} aria-controls={`edit-${r.id}`} onClick={() => setOpen(isOpen ? null : r.id)}>
                         {isOpen ? 'Fermer' : 'Gérer'}<span className="sr-only"> {r.name}</span>
@@ -393,7 +393,7 @@ function SubscriptionEditor({ row, reload }) {
           </div>
         )}
         <div className="actions">
-          <button className={`btn ${cutsNow ? 'urgent' : ''}`} type="submit" disabled={busy}>{busy ? 'Enregistrement…' : label}</button>
+          <button className="btn" type="submit" disabled={busy}>{busy ? 'Enregistrement…' : label}</button>
           <Link className="btn ghost" to={`/r/${row.slug}`} target="_blank">Voir la page client</Link>
           <span role="status" aria-live="polite">
             {msg?.ok && <span className="saved">{msg.ok}</span>}
@@ -529,7 +529,7 @@ function Codes({ onChange }) {
             <div className="empty"><strong>Aucun code pour l'instant.</strong><p>Créez un code d'essai pour vos restaurants pilotes.</p></div>
           ) : (
             <div className="table-wrap" style={{ marginTop: 16 }}>
-              <table className="adm-table">
+              <table className="adm-table stack-table">
                 <caption className="sr-only">Codes d'essai et de remise</caption>
                 <thead>
                   <tr><th scope="col">Code</th><th scope="col">Avantage</th><th scope="col" className="num">Utilisé</th><th scope="col">Expire</th><th scope="col">État</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
@@ -539,15 +539,15 @@ function Codes({ onChange }) {
                     const st = CODE_STATES[codeState(c, now)]
                     return (
                       <tr key={c.id}>
-                        <td>
+                        <td data-label="Code">
                           <button className="copy" onClick={() => copy(c.code)} aria-label={`Copier le code ${c.code}`}>{c.code}</button>
                           {copied === c.code && <span className="sub" role="status">Copié</span>}
                           {c.note && <span className="sub">{c.note}</span>}
                         </td>
-                        <td>{describeBenefit(c)}</td>
-                        <td className="num">{c.redeemedCount}{c.maxRedemptions ? ` / ${c.maxRedemptions}` : ''}</td>
-                        <td>{fmtDate(c.expiresAt)}</td>
-                        <td><span className={`chip ${st.chip}`}>{st.label}</span></td>
+                        <td data-label="Avantage">{describeBenefit(c)}</td>
+                        <td className="num" data-label="Utilisé">{c.redeemedCount}{c.maxRedemptions ? ` / ${c.maxRedemptions}` : ''}</td>
+                        <td data-label="Expire">{fmtDate(c.expiresAt)}</td>
+                        <td data-label="État"><span className={`chip ${st.chip}`}>{st.label}</span></td>
                         <td style={{ textAlign: 'right' }}>
                           <button className="btn sm ghost" onClick={() => toggle(c)}>{c.active ? 'Désactiver' : 'Réactiver'}<span className="sr-only"> {c.code}</span></button>
                         </td>
@@ -595,15 +595,15 @@ function Journal() {
       {entries && entries.length === 0 && <div className="empty"><strong>Journal vide.</strong><p>Les actions de l'équipe apparaîtront ici.</p></div>}
       {entries && entries.length > 0 && (
         <div className="table-wrap" style={{ marginTop: 20 }}>
-          <table className="adm-table">
+          <table className="adm-table stack-table">
             <caption className="sr-only">Journal des actions d'administration</caption>
             <thead><tr><th scope="col">Date</th><th scope="col">Action</th><th scope="col">Restaurant</th></tr></thead>
             <tbody>
               {entries.map((e) => (
                 <tr key={e.id}>
-                  <td className="mono small" style={{ whiteSpace: 'nowrap' }}>{dateTime.format(e.at)}</td>
-                  <td>{ACTIONS[e.action]?.(e.details ?? {}) ?? e.action}</td>
-                  <td>{e.restaurantName ?? '—'}</td>
+                  <td className="mono small" data-label="Date" style={{ whiteSpace: 'nowrap' }}>{dateTime.format(e.at)}</td>
+                  <td data-label="Action">{ACTIONS[e.action]?.(e.details ?? {}) ?? e.action}</td>
+                  <td data-label="Restaurant">{e.restaurantName ?? '—'}</td>
                 </tr>
               ))}
             </tbody>

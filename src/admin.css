@@ -7,16 +7,16 @@
 .adm-top { background: var(--ink); color: var(--paper); }
 .adm-top .inner { max-width: 1240px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 24px; min-height: 64px; flex-wrap: wrap; }
 .adm-top .logo { color: var(--paper); font-size: 20px; }
-.adm-top .where { font-weight: 700; font-size: 14px; color: #cfcdc7; letter-spacing: .02em; }
+.adm-top .where { font-weight: 700; font-size: 14px; color: var(--inox); letter-spacing: .02em; }
 .adm-nav { display: flex; gap: 4px; align-self: stretch; }
 .adm-nav button {
-  background: none; border: 0; color: #cfcdc7; font-weight: 700; padding: 0 14px; min-height: 44px; cursor: pointer;
+  background: none; border: 0; color: var(--inox); font-weight: 700; padding: 0 14px; min-height: 44px; cursor: pointer;
   border-bottom: 4px solid transparent; display: inline-flex; align-items: center; gap: 8px;
 }
 .adm-nav button:hover { color: var(--paper); }
 .adm-nav button[aria-current='page'] { color: var(--paper); border-bottom-color: var(--paper); }
 .adm-nav .count { font-family: var(--mono); font-size: 12px; background: var(--urgent); color: var(--paper); border-radius: 999px; padding: 1px 7px; }
-.adm-top .who { margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 14px; color: #cfcdc7; }
+.adm-top .who { margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--inox); }
 .adm-top .btn.ghost { color: var(--paper); border-color: var(--paper); }
 .adm-top :focus-visible { outline-color: var(--paper); }
 
@@ -35,7 +35,7 @@
 .zticket .date { text-align: center; color: var(--muted); margin: 2px 0 0; }
 .zline { display: flex; align-items: baseline; gap: 6px; padding: 5px 0; }
 .zline span:first-child { font-family: var(--font); font-weight: 700; font-size: 14px; }
-.zline i { flex: 1; border-bottom: 2px dotted #b9b7b0; transform: translateY(-4px); }
+.zline i { flex: 1; border-bottom: 2px dotted var(--inox-deep, var(--muted)); transform: translateY(-4px); }
 .zline b { font-size: 15px; }
 .zline.total b { font-size: 22px; letter-spacing: -0.03em; }
 .zticket .foot { color: var(--muted); font-size: 12px; text-align: center; margin: 0; font-family: var(--font); }
@@ -67,8 +67,8 @@
 .adm-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; padding: 12px; border-bottom: 2px solid var(--ink); white-space: nowrap; }
 .adm-table td { padding: 12px; border-bottom: 1px solid var(--inox); vertical-align: middle; font-size: 15px; }
 .adm-table td.num, .adm-table th.num { text-align: right; font-family: var(--mono); font-feature-settings: 'tnum'; }
-.adm-table tr.open > td { background: #f6f5f2; border-bottom: 0; }
-.adm-table tr.editor > td { background: #f6f5f2; border-bottom: 2px solid var(--ink); padding: 4px 12px 20px; }
+.adm-table tr.open > td { background: var(--inox); border-bottom: 0; }
+.adm-table tr.editor > td { background: var(--inox); border-bottom: 2px solid var(--ink); padding: 4px 12px 20px; }
 .adm-table .sub { display: block; font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .adm-table .due { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
 .table-wrap { overflow-x: auto; }
@@ -104,4 +104,14 @@
 @media (max-width: 760px) {
   .adm-top .inner { gap: 8px 16px; padding-top: 10px; }
   .adm-nav { order: 3; width: 100%; overflow-x: auto; margin: 0 -20px; padding: 0 12px; scrollbar-width: none; }
+}
+
+/* Tableaux en fiches sur mobile (même classe que styles.css, repli si elle n'y est pas encore). */
+@media (max-width: 760px) {
+  .adm-table.stack-table, .adm-table.stack-table tbody, .adm-table.stack-table tr, .adm-table.stack-table td { display: block; width: 100%; }
+  .adm-table.stack-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .adm-table.stack-table tr { border-bottom: 2px solid var(--ink); padding: 8px 0; }
+  .adm-table.stack-table td { border: 0; padding: 6px 12px; text-align: left !important; }
+  .adm-table.stack-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .adm-table.stack-table td.num { font-family: var(--mono); }
 }
