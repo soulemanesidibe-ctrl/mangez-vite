@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
+import { NotFound, TicketSkeleton } from '../components/Loading.jsx'
 import { allergenLabel } from '../lib/allergens.js'
 import { api } from '../lib/api/index.js'
 import { counterProposal, readyOptions } from '../lib/engine.js'
-import { fmtPrice, fmtTime, minutesUntil } from '../lib/format.js'
+import { fmtPrice, fmtTime, minutesUntil, plural } from '../lib/format.js'
 import { useData } from '../lib/useData.js'
 import { useNow } from '../lib/useStore.js'
 
@@ -30,6 +31,11 @@ export default function ClientOrder() {
   const [customer, setCustomer] = useState({ firstName: '', phone: '' })
   const [allergensSeen, setAllergensSeen] = useState(false)
 
+  // Chaque étape repart du haut : sur mobile, on ne doit pas arriver au milieu de la liste des horaires.
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [step])
+
   const lines = useMemo(
     () =>
       Object.entries(cart)
@@ -41,14 +47,15 @@ export default function ClientOrder() {
     [cart, restaurant],
   )
 
-  if (loading) return <main className="client"><p>Chargement…</p></main>
-  if (!restaurant) return <main className="client"><p>Restaurant introuvable.</p></main>
+  if (loading) return <TicketSkeleton label="Chargement de la carte…" />
+  if (!restaurant) return <NotFound title="Restaurant introuvable"><p className="muted">Vérifiez le lien reçu ou scanné : il ne correspond à aucun restaurant ouvert à la commande.</p></NotFound>
 
   const total = lines.reduce((s, l) => s + l.priceCents * l.qty, 0)
   const count = lines.reduce((s, l) => s + l.qty, 0)
   const options = lines.length ? readyOptions({ restaurant, orders, lines, nowMs: now }) : []
   const categories = [...new Set(restaurant.menu.map((m) => m.category))]
   const setQty = (id, d) => setCart((c) => ({ ...c, [id]: Math.max(0, (c[id] ?? 0) + d) }))
+  const earliest = options.find((o) => o.ok)
 
   async function reserve(ms) {
     setBusy(true)
@@ -107,70 +114,80 @@ export default function ClientOrder() {
         <Logo />
         <span className="small muted">{restaurant.name}</span>
       </header>
+      <Steps step={step} />
 
       {step === 'menu' && (
-        <section className="ticket">
-          <h1 style={{ margin: '0 0 4px' }}>{restaurant.name}</h1>
-          <p className="muted small" style={{ margin: 0 }}>{restaurant.address}</p>
-          <p style={{ margin: '12px 0 0' }}>Choisissez vos plats, puis l'heure à laquelle vous voulez les trouver prêts.</p>
-          {categories.map((cat) => (
-            <div key={cat}>
-              <hr className="cut" />
-              <h2 className="upper" style={{ margin: 0 }}>{cat}</h2>
-              {restaurant.menu.filter((m) => m.category === cat).map((m) => (
-                <div className="item" key={m.id}>
-                  <div className="grow">
-                    <div style={{ fontWeight: 700 }}>{m.name}</div>
-                    <div className="mono small">{fmtPrice(m.priceCents)}</div>
-                    <div className="small muted">
-                      Allergènes : {m.allergens.length ? m.allergens.map(allergenLabel).join(', ') : 'aucun des 14 allergènes réglementaires'}
-                    </div>
-                    {m.meatOrigin && <div className="small muted">Origine : {m.meatOrigin}</div>}
-                  </div>
-                  {m.available ? (
-                    <div className="qty" aria-label={`Quantité ${m.name}`}>
-                      <button aria-label={`Retirer ${m.name}`} onClick={() => setQty(m.id, -1)} disabled={!cart[m.id]}>−</button>
-                      <span className="mono" aria-live="polite">{cart[m.id] ?? 0}</span>
-                      <button aria-label={`Ajouter ${m.name}`} onClick={() => setQty(m.id, 1)}>+</button>
-                    </div>
-                  ) : (
-                    <span className="chip">Épuisé</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
-        </section>
+        <>
+          {categories.length > 2 && (
+            <nav className="catnav no-print" aria-label="Rubriques de la carte">
+              {categories.map((cat) => <a key={cat} href={`#cat-${slugify(cat)}`}>{cat}</a>)}
+            </nav>
+          )}
+          <section className="ticket">
+            <h1 style={{ margin: '0 0 4px' }}>{restaurant.name}</h1>
+            <p className="muted small" style={{ margin: 0 }}>{restaurant.address}</p>
+            <p style={{ margin: '12px 0 0' }}>Choisissez vos plats, puis l'heure à laquelle vous voulez les trouver prêts.</p>
+            {categories.map((cat) => (
+              <div key={cat} id={`cat-${slugify(cat)}`}>
+                <hr className="cut" />
+                <h2 className="upper" style={{ margin: 0 }}>{cat}</h2>
+                {restaurant.menu.filter((m) => m.category === cat).map((m) => (
+                  <MenuItem key={m.id} item={m} qty={cart[m.id] ?? 0} onChange={(d) => setQty(m.id, d)} />
+                ))}
+              </div>
+            ))}
+          </section>
+        </>
       )}
 
       {step === 'time' && (
-        <section className="ticket stack">
+        <section className="ticket stack" aria-busy={busy}>
           <button className="btn sm ghost" onClick={back}>← Modifier le panier</button>
-          <h1 style={{ margin: 0 }}>Sur place ou à emporter ?</h1>
+          <h1 style={{ margin: 0 }}>Quand passez-vous ?</h1>
           <div className="seg" role="group" aria-label="Mode de remise">
             <button aria-pressed={mode === 'emporter'} onClick={() => setMode('emporter')}>À emporter</button>
             <button aria-pressed={mode === 'sur_place'} onClick={() => setMode('sur_place')}>Sur place</button>
           </div>
-          <hr className="cut" />
-          <h2 style={{ margin: 0 }}>À quelle heure voulez-vous que ce soit prêt ?</h2>
           <p className="small muted" style={{ margin: 0 }}>
-            L'heure affichée est celle où votre commande sera prête. Les horaires barrés sont complets.
+            L'heure choisie est celle où votre commande sera prête. La cuisine la lance juste avant, pour que ce soit chaud à votre arrivée.
           </p>
-          {refusal?.reason === 'full' && <Refusal refusal={refusal} onPick={reserve} />}
-          {refusal?.reason === 'hold_expired' && <div className="alert">Le délai de paiement de 5 minutes est dépassé. Choisissez à nouveau votre horaire.</div>}
-          {refusal?.reason === 'too_soon' && <div className="alert">Cet horaire est trop proche pour préparer votre commande. Choisissez un horaire suivant.</div>}
-          {refusal?.reason === 'menu_changed' && <div className="alert">La carte vient de changer (plat épuisé ?). Revenez au panier pour vérifier.</div>}
-          {refusal?.reason === 'network' && <div className="alert">Connexion impossible. Vérifiez votre réseau et réessayez.</div>}
+          <div aria-live="assertive">
+            {refusal?.reason === 'full' && <Refusal refusal={refusal} onPick={reserve} />}
+            {refusal?.reason === 'hold_expired' && <div className="alert"><strong>Délai dépassé.</strong> Votre horaire n'a été gardé que 5 minutes. Choisissez-en un à nouveau.</div>}
+            {refusal?.reason === 'too_soon' && <div className="alert"><strong>Trop proche.</strong> La cuisine n'aura pas le temps de préparer votre commande pour cet horaire. Choisissez le suivant.</div>}
+            {refusal?.reason === 'menu_changed' && <div className="alert"><strong>La carte vient de changer.</strong> Un plat n'est peut-être plus disponible. <button className="btn sm ghost" style={{ marginTop: 8 }} onClick={back}>Revoir le panier</button></div>}
+            {refusal?.reason === 'network' && <div className="alert"><strong>Connexion impossible.</strong> Vérifiez votre réseau, puis touchez à nouveau l'horaire voulu.</div>}
+          </div>
+          {busy && <p className="small" role="status" style={{ margin: 0 }}>Réservation de l'horaire…</p>}
           {options.length === 0 ? (
-            <div className="notice">Aucun horaire disponible pour le moment. Revenez pour le prochain service.</div>
+            <div className="notice">Plus aucun horaire aujourd'hui. Le restaurant reprend les commandes au prochain service.</div>
           ) : (
-            <div className="times">
-              {options.map((o) => (
-                <button key={o.readyMs} className="time" disabled={!o.ok || busy} aria-pressed={readyMs === o.readyMs} onClick={() => reserve(o.readyMs)}>
-                  {fmtTime(o.readyMs)}
+            <>
+              {earliest && (
+                <button className="earliest" disabled={busy} onClick={() => reserve(earliest.readyMs)}>
+                  <span>
+                    <span className="small" style={{ display: 'block' }}>Le plus tôt possible</span>
+                    <strong>Prêt à</strong>
+                  </span>
+                  <span className="big">{fmtTime(earliest.readyMs)}</span>
                 </button>
+              )}
+              <h2 style={{ margin: '20px 0 0', fontSize: 18 }}>Ou choisissez votre heure</h2>
+              {groupByHour(options).map(([hour, list]) => (
+                <div className="hourgroup" key={hour}>
+                  <h3>{hour}</h3>
+                  <div className="times">
+                    {list.map((o) => (
+                      <button key={o.readyMs} className="time" disabled={!o.ok || busy} aria-pressed={readyMs === o.readyMs} onClick={() => reserve(o.readyMs)}>
+                        {fmtTime(o.readyMs)}
+                        {!o.ok && <span className="sr-only"> (complet)</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
-            </div>
+              {options.some((o) => !o.ok) && <p className="small muted" style={{ margin: 0 }}>Les horaires barrés sont complets.</p>}
+            </>
           )}
         </section>
       )}
@@ -225,8 +242,10 @@ export default function ClientOrder() {
       {step === 'menu' && count > 0 && (
         <div className="cartbar no-print">
           <div className="inner">
-            <button className="btn block" onClick={() => setStep('time')}>
-              Choisir l'heure · {count} article{count > 1 ? 's' : ''} · <span className="mono">{fmtPrice(total)}</span>
+            {earliest && <div className="hint">Prêt au plus tôt à <span className="mono" style={{ fontWeight: 700 }}>{fmtTime(earliest.readyMs)}</span></div>}
+            <button className="btn block lg" onClick={() => setStep('time')}>
+              <span>Choisir l'heure <span className="small" style={{ fontWeight: 400 }}>· {plural(count, 'article')}</span></span>
+              <span className="mono">{fmtPrice(total)}</span>
             </button>
           </div>
         </div>
@@ -239,18 +258,69 @@ function Refusal({ refusal, onPick }) {
   const { before, after } = refusal.proposal ?? {}
   return (
     <div className="alert stack" role="alert">
-      <strong>{fmtTime(refusal.readyMs)} est complet.</strong>
+      <strong>La cuisine est complète à {fmtTime(refusal.readyMs)}.</strong>
       {before || after ? (
         <>
-          <span>Nous pouvons vous servir à :</span>
-          <div className="row wrap">
-            {before && <button className="btn sm" onClick={() => onPick(before)}>{fmtTime(before)}</button>}
-            {after && <button className="btn sm" onClick={() => onPick(after)}>{fmtTime(after)}</button>}
+          <span>Elle peut vous servir à :</span>
+          <div className="duo">
+            {before && <button className="btn" onClick={() => onPick(before)}>Plus tôt · <span className="mono">{fmtTime(before)}</span></button>}
+            {after && <button className="btn" onClick={() => onPick(after)}>Plus tard · <span className="mono">{fmtTime(after)}</span></button>}
           </div>
         </>
       ) : (
-        <span>Aucun horaire libre dans l'heure qui entoure. Choisissez un autre service.</span>
+        <span>Aucun horaire libre dans l'heure autour. Choisissez une heure plus loin dans la liste.</span>
       )}
     </div>
   )
+}
+
+function Steps({ step }) {
+  const all = [['menu', 'Plats'], ['time', 'Heure'], ['pay', 'Paiement']]
+  const at = all.findIndex(([id]) => id === step)
+  return (
+    <ol className="steps" aria-label={`Étape ${at + 1} sur ${all.length}`}>
+      {all.map(([id, label], i) => (
+        <li key={id} className={i < at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{i + 1}. {label}</li>
+      ))}
+    </ol>
+  )
+}
+
+function MenuItem({ item: m, qty, onChange }) {
+  return (
+    <div className={`item ${m.available ? '' : 'soldout'} ${qty ? 'in-cart' : ''}`}>
+      <div className="grow">
+        <div className="name">{m.name}</div>
+        <div className="mono price">{fmtPrice(m.priceCents)}</div>
+        <div className="meta">
+          {m.allergens.length ? <>Contient : <strong>{m.allergens.map(allergenLabel).join(', ')}</strong></> : 'Aucun des 14 allergènes réglementaires'}
+        </div>
+        {m.meatOrigin && <div className="meta">Origine : {m.meatOrigin}</div>}
+      </div>
+      {!m.available ? (
+        <span className="chip dashed">Épuisé</span>
+      ) : qty === 0 ? (
+        <button className="add" aria-label={`Ajouter ${m.name}`} onClick={() => onChange(1)}>Ajouter</button>
+      ) : (
+        <div className="qty" role="group" aria-label={`Quantité de ${m.name}`}>
+          <button aria-label={`Retirer un ${m.name}`} onClick={() => onChange(-1)}>−</button>
+          <output aria-live="polite">{qty}</output>
+          <button aria-label={`Ajouter un ${m.name}`} onClick={() => onChange(1)}>+</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const slugify = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+
+const hourFmt = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit' })
+function groupByHour(options) {
+  const groups = new Map()
+  for (const o of options) {
+    const h = `${hourFmt.format(o.readyMs).replace(/\D/g, '')}\u00a0h`
+    if (!groups.has(h)) groups.set(h, [])
+    groups.get(h).push(o)
+  }
+  return [...groups]
 }

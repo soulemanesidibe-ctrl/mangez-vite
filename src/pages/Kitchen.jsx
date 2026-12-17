@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
+import { NotFound, TicketSkeleton } from '../components/Loading.jsx'
 import { allergenLabel } from '../lib/allergens.js'
 import { isLate } from '../lib/engine.js'
 import { fmtTime, minutesUntil, shortId } from '../lib/format.js'
@@ -48,14 +49,20 @@ function KitchenBoard() {
   const act = (fn) => fn().then(reload).catch((e) => alert(e.message))
   const toLaunch = orders.filter((o) => o.status === 'to_launch')
 
+  const [freshIds, setFreshIds] = useState(new Set())
   useEffect(() => {
     const fresh = toLaunch.filter((o) => !seen.current.has(o.id))
     fresh.forEach((o) => seen.current.add(o.id))
-    if (fresh.length && sound) beep(audio)
+    if (!fresh.length) return
+    if (sound) beep(audio)
+    // Signal visuel en plus du son : la cuisine peut être bruyante ou le son coupé.
+    setFreshIds(new Set(fresh.map((o) => o.id)))
+    const t = setTimeout(() => setFreshIds(new Set()), 4000)
+    return () => clearTimeout(t)
   }, [toLaunch.map((o) => o.id).join(), sound])
 
-  if (loading) return <p>Chargement…</p>
-  if (!restaurant) return <p>Restaurant introuvable.</p>
+  if (loading) return <TicketSkeleton label="Chargement de l'écran cuisine…" />
+  if (!restaurant) return <NotFound title="Restaurant introuvable"><p className="muted">Vérifiez l'adresse de l'écran cuisine dans l'espace gérant.</p></NotFound>
 
   const byCol = (id) =>
     orders
@@ -65,100 +72,114 @@ function KitchenBoard() {
   return (
     <div className="kds">
       <div className="kds-top no-print">
-        <div className="row">
+        <div className="row wrap">
           <Logo />
           <span>{restaurant.name} · cuisine</span>
-          {api.mode === 'supabase' && <button className="btn sm ghost" style={{ color: '#fff', borderColor: '#fff' }} onClick={() => api.signOut()}>Se déconnecter</button>}
         </div>
         <div className="row">
-          <span className="mono" style={{ fontSize: 22 }}>{fmtTime(now)}</span>
-          <button className={`btn sm ${sound ? 'ready' : 'ghost'}`} style={sound ? {} : { color: '#fff', borderColor: '#fff' }} onClick={() => { setSound(!sound); if (!sound) beep(audio) }}>
+          <span className="kds-clock" aria-label="Heure actuelle">{fmtTime(now)}</span>
+          <button className={`btn sm on-dark ${sound ? 'ready' : 'ghost'}`} aria-pressed={sound} onClick={() => { setSound(!sound); if (!sound) beep(audio) }}>
             {sound ? 'Son activé' : 'Activer le son'}
           </button>
+          {api.mode === 'supabase' && <button className="btn sm on-dark ghost" onClick={() => api.signOut()}>Se déconnecter</button>}
         </div>
       </div>
       <div className="kds-cols">
         {COLUMNS.map((c) => {
           const list = byCol(c.id)
+          const cls = list.length === 0 ? 'empty' : c.id === 'to_launch' ? 'hot' : ''
           return (
-            <section className="kds-col" key={c.id} aria-label={c.title}>
-              <h2>
+            <section className={`kds-col ${cls}`} key={c.id} aria-labelledby={`col-${c.id}`}>
+              <h2 id={`col-${c.id}`}>
                 <span>{c.title}</span>
-                <span className="mono">{list.length}</span>
+                <span className="count" aria-label={`${list.length} commande${list.length > 1 ? 's' : ''}`}>{list.length}</span>
               </h2>
               <div className="stack">
                 {list.map((o) => (
-                  <Ticket key={o.id} order={o} now={now} restaurant={restaurant} act={act} />
+                  <Ticket key={o.id} order={o} now={now} restaurant={restaurant} act={act} fresh={freshIds.has(o.id)} />
                 ))}
-                {list.length === 0 && <p className="muted small">Rien pour l'instant.</p>}
+                {list.length === 0 && <p className="kds-empty">{EMPTY[c.id]}</p>}
               </div>
             </section>
           )
         })}
       </div>
+      <p className="sr-only" aria-live="assertive">{toLaunch.length ? `${toLaunch.length} commande${toLaunch.length > 1 ? 's' : ''} à lancer` : ''}</p>
     </div>
   )
 }
 
-function Ticket({ order, now, restaurant, act }) {
+const EMPTY = {
+  scheduled: 'Aucune commande programmée.',
+  to_launch: 'Rien à lancer. Les commandes arrivent ici au bon moment.',
+  preparing: 'Aucune commande en cours.',
+  ready: 'Comptoir vide.',
+}
+
+function Ticket({ order, now, restaurant, act, fresh }) {
   const expected = order.etaMs ?? order.readyMs
   const cls = { scheduled: 'upcoming', to_launch: 'go', ready: 'done' }[order.status] ?? ''
   const late = isLate(order, restaurant, now)
   const allergens = [...new Set(order.lines.flatMap((l) => l.allergens ?? []))]
   const manualRegister = restaurant.cashRegister === 'manual'
+  const left = Math.max(0, minutesUntil(expected, now))
 
   return (
-    <article className={`order ${cls}`}>
+    <article className={`order ${cls} ${fresh ? 'fresh' : ''}`} aria-label={`Commande ${shortId(order.id)}`}>
       <div className="row between">
-        <span className="mono" style={{ fontWeight: 700 }}>N° {shortId(order.id)}</span>
+        <span className="num">N° {shortId(order.id)}</span>
         <span className="chip">{order.mode === 'emporter' ? 'À emporter' : 'Sur place'}</span>
       </div>
-      <div className="small" style={{ marginTop: 4 }}>{order.customer.firstName}</div>
-      <ul>
+      <div className="who">{order.customer.firstName}</div>
+      <ul className="lines">
         {order.lines.map((l) => (
-          <li key={l.itemId}>{l.qty} × {l.name}</li>
+          <li key={l.itemId ?? l.name}><span className="q">{l.qty}×</span>{l.name}</li>
         ))}
       </ul>
-      {allergens.length > 0 && <div className="small muted">Allergènes : {allergens.map(allergenLabel).join(', ')}</div>}
+      {allergens.length > 0 && <div className="allergens">Allergènes : {allergens.map(allergenLabel).join(', ')}</div>}
 
       {order.status === 'scheduled' && (
-        <div className="small" style={{ marginTop: 8 }}>
-          Lancement à <span className="mono">{fmtTime(order.launchAt)}</span> · prêt pour <span className="mono">{fmtTime(expected)}</span>
+        <div className="when">
+          Lancer à <span className="mono">{fmtTime(order.launchAt)}</span> · prêt pour <span className="mono">{fmtTime(expected)}</span>
         </div>
       )}
       {order.status === 'to_launch' && (
         <>
-          <div className="row between" style={{ marginTop: 8 }}>
-            <span className="small">Prêt pour <span className="mono">{fmtTime(expected)}</span></span>
-            <span className="countdown" aria-label="Minutes avant l'arrivée">{Math.max(0, minutesUntil(expected, now))} min</span>
+          <div className="row between" style={{ marginTop: 10 }}>
+            <span className="when" style={{ marginTop: 0 }}>Prêt pour <span className="mono">{fmtTime(expected)}</span></span>
+            <span className="countdown" aria-label={`Client attendu dans ${left} minutes`}>{left}&nbsp;min</span>
           </div>
-          <button className="btn urgent block" style={{ marginTop: 8 }} onClick={() => act(() => api.advance(order))}>Lancer</button>
+          <button className="btn urgent block" onClick={() => act(() => api.advance(order))}>Lancer</button>
         </>
       )}
       {order.status === 'preparing' && (
         <>
-          <div className="small" style={{ marginTop: 8 }}>Prêt pour <span className="mono">{fmtTime(expected)}</span></div>
-          <button className="btn ready block" style={{ marginTop: 8 }} onClick={() => act(() => api.advance(order))}>Prête</button>
+          <div className="row between" style={{ marginTop: 10 }}>
+            <span className="when" style={{ marginTop: 0 }}>Prêt pour <span className="mono">{fmtTime(expected)}</span></span>
+            <span className="countdown" aria-label={`Client attendu dans ${left} minutes`}>{left}&nbsp;min</span>
+          </div>
+          <button className="btn ready block" onClick={() => act(() => api.advance(order))}>Prête</button>
         </>
       )}
       {order.status === 'ready' && (
         <>
-          <div style={{ marginTop: 8 }}>
+          <div style={{ marginTop: 10 }}>
             {order.arrivedAt ? (
               <span className="chip dark">Client arrivé</span>
             ) : late ? (
               <span className="chip urgent">Retard de plus de 15 min · appeler {order.customer.phone || 'le client'}</span>
             ) : (
-              <span className="small">Arrivée prévue <span className="mono">{fmtTime(expected)}</span></span>
+              <span className="when">Arrivée prévue <span className="mono">{fmtTime(expected)}</span></span>
             )}
           </div>
-          <button className="btn block" style={{ marginTop: 8 }} onClick={() => act(() => api.advance(order))} disabled={manualRegister && !order.cashedInRegister}>
-            Remise
+          <button className="btn block" onClick={() => act(() => api.advance(order))} disabled={manualRegister && !order.cashedInRegister}>
+            Remise au client
           </button>
+          {manualRegister && !order.cashedInRegister && <p className="small" style={{ margin: '6px 0 0' }}>Cochez d'abord « Encaissée dans la caisse ».</p>}
         </>
       )}
       {manualRegister && order.status !== 'scheduled' && (
-        <label className="row small" style={{ marginTop: 8, fontWeight: 700 }}>
+        <label className="check">
           <input type="checkbox" checked={order.cashedInRegister} onChange={(e) => act(() => api.setCashed(order, e.target.checked))} />
           <span>Encaissée dans la caisse (payée en ligne)</span>
         </label>

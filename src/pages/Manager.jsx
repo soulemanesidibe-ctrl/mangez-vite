@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
+import { NotFound, TicketSkeleton } from '../components/Loading.jsx'
 import { ALLERGENS } from '../lib/allergens.js'
 import { DEFAULT_SETTINGS, MIN, SLOT_MIN, slotCapacity, slotLoads, slotStart } from '../lib/engine.js'
 import { fmtDay, fmtPrice, fmtTime, shortId } from '../lib/format.js'
@@ -28,21 +29,21 @@ function ManagerSpace() {
   const { slug } = useParams()
   const { data: restaurant, loading, reload } = useData(() => api.loadRestaurant(slug), [slug], { watch: (cb) => api.watch(null, cb) })
   const [tab, setTab] = useState('carte')
-  if (loading) return <p>Chargement…</p>
-  if (!restaurant) return <p>Restaurant introuvable.</p>
+  if (loading) return <TicketSkeleton label="Chargement de l'espace gérant…" />
+  if (!restaurant) return <NotFound title="Restaurant introuvable"><p className="muted">Ce compte n'est rattaché à aucun restaurant à cette adresse.</p></NotFound>
 
   return (
     <main className="admin">
-      <div className="row between wrap">
-        <div className="row"><Logo /><span className="muted">Espace gérant · {restaurant.name}</span></div>
-        <div className="row">
-          <Link className="btn sm ghost" to={`/r/${slug}`}>Page client</Link>
-          <Link className="btn sm ghost" to={`/cuisine/${slug}`}>Écran cuisine</Link>
+      <div className="admin-head">
+        <div className="row wrap" style={{ gap: 8 }}><Logo /><span className="who">Espace gérant · {restaurant.name}</span></div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <Link className="btn sm ghost" to={`/r/${slug}`} target="_blank">Page client ↗</Link>
+          <Link className="btn sm ghost" to={`/cuisine/${slug}`} target="_blank">Écran cuisine ↗</Link>
         </div>
       </div>
-      <nav className="tabs" aria-label="Sections">
+      <nav className="tabs" aria-label="Sections de l'espace gérant">
         {TABS.map((t) => (
-          <button key={t.id} className={`btn sm ${tab === t.id ? '' : 'ghost'}`} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>
+          <button key={t.id} className={`btn sm ${tab === t.id ? '' : 'ghost'}`} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </nav>
       {tab === 'carte' && <Menu restaurant={restaurant} reload={reload} />}
@@ -73,10 +74,10 @@ function Menu({ restaurant, reload }) {
         <h1 style={{ margin: 0, fontSize: 22 }}>Carte</h1>
         <button className="btn sm" onClick={add}>Ajouter un plat</button>
       </div>
-      <p className="small muted">Temps de préparation en minutes et poids en unités : ils fixent le moment du lancement et la charge de chaque créneau. Un plat sans allergènes vérifiés ne doit pas être mis en vente.</p>
-      <table>
+      <p className="small muted">La <strong>préparation</strong> (minutes) fixe l'heure de lancement en cuisine. Les <strong>unités</strong> mesurent l'effort de chaque plat : elles remplissent la capacité des créneaux. Ne mettez en vente qu'un plat dont les allergènes sont vérifiés.</p>
+      <table className="menu-table stack-table">
         <thead>
-          <tr><th>Plat</th><th>Catégorie</th><th>Prix TTC (€)</th><th>Préparation (min)</th><th>Unités</th><th>En vente</th><th></th><th></th></tr>
+          <tr><th className="col-name">Plat</th><th style={{ width: '16%' }}>Catégorie</th><th className="col-n">Prix TTC (€)</th><th className="col-n">Prépa. (min)</th><th className="col-n">Unités</th><th>En vente</th><th></th><th></th></tr>
         </thead>
         <tbody>
           {restaurant.menu.map((m) => (
@@ -96,22 +97,23 @@ function MenuRow({ saved, open, onToggle, save, remove }) {
   const num = (v) => Math.max(0, Number(v) || 0)
   return (
     <>
-      <tr>
-        <td><input className="input" aria-label="Nom du plat" value={m.name} onChange={(e) => update(m.id, { name: e.target.value })} /></td>
-        <td><input className="input" aria-label="Catégorie" value={m.category} onChange={(e) => update(m.id, { category: e.target.value })} /></td>
-        <td><input className="input mono" aria-label="Prix TTC en euros" type="number" step="0.1" min="0" value={m.priceCents / 100} onChange={(e) => update(m.id, { priceCents: Math.round(num(e.target.value) * 100) })} /></td>
-        <td><input className="input mono" aria-label="Préparation en minutes" type="number" min="0" value={m.prepMin} onChange={(e) => update(m.id, { prepMin: num(e.target.value) })} /></td>
-        <td><input className="input mono" aria-label="Unités de préparation" type="number" min="0" value={m.units} onChange={(e) => update(m.id, { units: num(e.target.value) })} /></td>
-        <td><input type="checkbox" aria-label="En vente" checked={m.available} onChange={(e) => update(m.id, { available: e.target.checked })} /></td>
-        <td><button className="btn sm ghost" onClick={onToggle} aria-expanded={open}>Allergènes</button></td>
-        <td><button className="btn sm" disabled={!dirty} onClick={() => save(m)}>Enregistrer</button></td>
+      <tr className={dirty ? 'dirty' : ''}>
+        <td data-label="Plat"><input className="input" aria-label="Nom du plat" value={m.name} onChange={(e) => update(m.id, { name: e.target.value })} /></td>
+        <td data-label="Catégorie"><input className="input" aria-label="Catégorie" value={m.category} onChange={(e) => update(m.id, { category: e.target.value })} /></td>
+        <td data-label="Prix TTC (€)"><input className="input mono" aria-label="Prix TTC en euros" type="number" inputMode="decimal" step="0.1" min="0" value={m.priceCents / 100} onChange={(e) => update(m.id, { priceCents: Math.round(num(e.target.value) * 100) })} /></td>
+        <td data-label="Préparation (min)"><input className="input mono" aria-label="Préparation en minutes" type="number" inputMode="numeric" min="0" value={m.prepMin} onChange={(e) => update(m.id, { prepMin: num(e.target.value) })} /></td>
+        <td data-label="Unités"><input className="input mono" aria-label="Unités de préparation" type="number" inputMode="numeric" min="0" value={m.units} onChange={(e) => update(m.id, { units: num(e.target.value) })} /></td>
+        <td><label className="check small"><input type="checkbox" checked={m.available} onChange={(e) => update(m.id, { available: e.target.checked })} /><span className="avail-label">En vente</span></label></td>
+        <td><button className="btn sm ghost" onClick={onToggle} aria-expanded={open}>Allergènes ({m.allergens.length})</button></td>
+        <td>{dirty ? <button className="btn sm" onClick={() => save(m)}>Enregistrer</button> : <span className="saved">À jour</span>}</td>
       </tr>
       {open && (
         <tr>
-          <td colSpan={8}>
+          <td colSpan={8} style={{ background: 'var(--paper)' }}>
+            <p className="small" style={{ margin: '4px 0 8px', fontWeight: 700 }}>Allergènes présents (14 allergènes réglementaires, règlement UE 1169/2011)</p>
             <div className="allergen-grid">
               {ALLERGENS.map((a) => (
-                <label key={a.id} className="row small">
+                <label key={a.id} className="check small">
                   <input type="checkbox" checked={m.allergens.includes(a.id)} onChange={(e) => update(m.id, { allergens: e.target.checked ? [...m.allergens, a.id] : m.allergens.filter((x) => x !== a.id) })} />
                   {a.label}
                 </label>
@@ -121,7 +123,10 @@ function MenuRow({ saved, open, onToggle, save, remove }) {
               <span>Origine des viandes (si le plat en contient)</span>
               <input className="input" value={m.meatOrigin} onChange={(e) => update(m.id, { meatOrigin: e.target.value })} placeholder="Ex. : Bœuf né, élevé et abattu en France" />
             </label>
-            <button className="btn sm ghost" style={{ marginTop: 12 }} onClick={() => remove(m.id)}>Supprimer le plat</button>
+            <div className="row wrap" style={{ marginTop: 12 }}>
+              {dirty && <button className="btn sm" onClick={() => save(m)}>Enregistrer</button>}
+              <button className="btn sm ghost" onClick={() => remove(m.id)}>Supprimer le plat</button>
+            </div>
           </td>
         </tr>
       )}
@@ -145,7 +150,7 @@ function Slots({ restaurant, reload }) {
   return (
     <section className="ticket">
       <h1 style={{ margin: 0, fontSize: 22 }}>Créneaux cuisine · {fmtDay(now)}</h1>
-      <p className="small muted">Charge de chaque créneau de lancement de 15 min, en unités, après la réserve pour les clients sans commande en ligne. Fermer un créneau bloque toute nouvelle commande qui y serait lancée.</p>
+      <p className="small muted">Charge de chaque quart d'heure de lancement, en unités, après la réserve gardée pour les clients sans commande en ligne. Fermer un créneau bloque les nouvelles commandes qui y seraient lancées, sans toucher à celles déjà payées.</p>
       <div className="slots">
         {slots.map((ms) => {
           const closed = (restaurant.closedSlots ?? []).includes(ms)
@@ -153,11 +158,14 @@ function Slots({ restaurant, reload }) {
           const load = loads.get(ms) ?? 0
           const pct = cap ? Math.min(100, (load / cap) * 100) : 100
           return (
-            <div key={ms} className={`slot ${closed ? 'closed' : ''}`}>
-              <div className="mono" style={{ fontWeight: 700 }}>{fmtTime(ms)}</div>
-              <div className={`gauge ${pct >= 100 ? 'full' : ''}`} aria-hidden="true"><i style={{ width: `${pct}%` }} /></div>
+            <div key={ms} className={`slot ${closed ? 'closed' : ''} ${ms === start ? 'now' : ''}`}>
+              <div className="row between">
+                <span className="mono" style={{ fontWeight: 700 }}>{fmtTime(ms)}</span>
+                {closed ? <span className="chip urgent">Fermé</span> : pct >= 100 ? <span className="chip urgent">Complet</span> : ms === start ? <span className="chip dark">En cours</span> : null}
+              </div>
+              <div className={`gauge ${pct >= 100 ? 'full' : ''}`} aria-hidden="true"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
               <div className="small mono">{load} / {cap} u.</div>
-              <button className={`btn sm ${closed ? '' : 'ghost'} block`} style={{ marginTop: 6 }} onClick={() => toggle(ms)}>{closed ? 'Rouvrir' : 'Fermer'}</button>
+              <button className={`btn sm ${closed ? '' : 'ghost'} block`} style={{ marginTop: 6 }} onClick={() => toggle(ms)} aria-label={`${closed ? 'Rouvrir' : 'Fermer'} le créneau de ${fmtTime(ms)}`}>{closed ? 'Rouvrir' : 'Fermer'}</button>
             </div>
           )
         })}
@@ -180,19 +188,20 @@ function Settings({ restaurant, reload }) {
     setSaved(true)
   }
   const fields = [
-    ['defaultCapacity', 'Capacité par créneau de 15 min (unités)'],
-    ['onsiteReservePct', 'Réserve pour les clients sans commande en ligne (%)'],
-    ['marginMin', 'Marge de sécurité (min)'],
-    ['chargePerOrders', '+1 min de préparation par tranche de N commandes en cours'],
-    ['searchWindowMin', 'Fenêtre de recherche d\u2019un autre horaire (± min)'],
+    ['defaultCapacity', 'Capacité par créneau de 15 min (unités)', 'Ce que votre cuisine sort en un quart d\u2019heure. Un burger vaut 2 unités, une salade 1.'],
+    ['onsiteReservePct', 'Réserve pour les clients sans commande en ligne (%)', 'Part de la capacité gardée pour la salle et le comptoir.'],
+    ['marginMin', 'Marge de sécurité (min)', 'Ajoutée au temps de préparation pour que le plat soit prêt avant l\u2019arrivée.'],
+    ['chargePerOrders', '+1 min de préparation par tranche de N commandes en cours', 'Plus la cuisine est chargée, plus on lance tôt.'],
+    ['searchWindowMin', 'Fenêtre de recherche d\u2019un autre horaire (± min)', 'Quand un créneau est complet, le client se voit proposer l\u2019horaire libre le plus proche dans cette fenêtre.'],
   ]
   return (
     <section className="ticket stack" style={{ maxWidth: 560 }}>
       <h1 style={{ margin: 0, fontSize: 22 }}>Réglages</h1>
-      {fields.map(([k, label]) => (
+      {fields.map(([k, label, hint]) => (
         <label className="field" key={k}>
           <span>{label}</span>
-          <input className="input mono" type="number" min="0" value={s[k]} onChange={(e) => set(k, e.target.value)} />
+          <input className="input mono" type="number" inputMode="numeric" min="0" value={s[k]} onChange={(e) => set(k, e.target.value)} aria-describedby={`hint-${k}`} />
+          <small className="hint" id={`hint-${k}`}>{hint}</small>
         </label>
       ))}
       <label className="field">
@@ -202,8 +211,8 @@ function Settings({ restaurant, reload }) {
           <option value="hubrise" disabled>HubRise (bientôt)</option>
         </select>
       </label>
-      <button className="btn" onClick={submit}>Enregistrer</button>
-      {saved && <p className="small" role="status">Réglages enregistrés.</p>}
+      <button className="btn" onClick={submit}>Enregistrer les réglages</button>
+      <p className="small" role="status" style={{ margin: 0 }}>{saved ? 'Réglages enregistrés. Ils s\u2019appliquent aux prochaines commandes.' : ''}</p>
     </section>
   )
 }
@@ -227,20 +236,23 @@ function Sales({ restaurant }) {
         <h1 style={{ margin: 0, fontSize: 22 }}>Ventes en ligne · <span className="mono">{fmtPrice(total)}</span></h1>
         <button className="btn sm" onClick={exportCsv} disabled={!orders.length}>Exporter (CSV)</button>
       </div>
-      <table style={{ marginTop: 12 }}>
-        <thead><tr><th>N°</th><th>Prêt à</th><th>Mode</th><th>Statut</th><th>Total</th><th>En caisse</th></tr></thead>
+      {orders.some((o) => !o.cashedInRegister && o.status !== 'cancelled') && restaurant.cashRegister === 'manual' && (
+        <p className="small" style={{ margin: '12px 0 0' }}>Les ventes « À saisir » sont payées en ligne mais pas encore enregistrées dans votre caisse.</p>
+      )}
+      <table className="stack-table" style={{ marginTop: 12 }}>
+        <thead><tr><th>N°</th><th>Prêt à</th><th>Mode</th><th>Statut</th><th className="num">Total</th><th>En caisse</th></tr></thead>
         <tbody>
           {orders.map((o) => (
             <tr key={o.id}>
-              <td className="mono">{shortId(o.id)}</td>
-              <td className="mono">{fmtTime(o.readyMs)}</td>
-              <td>{o.mode === 'emporter' ? 'À emporter' : 'Sur place'}</td>
-              <td>{STATUS[o.status] ?? o.status}</td>
-              <td className="mono">{fmtPrice(o.totalCents)}</td>
-              <td>{o.cashedInRegister ? 'Oui' : <span className="chip urgent">À saisir</span>}</td>
+              <td className="mono" data-label="N°">{shortId(o.id)}</td>
+              <td className="mono" data-label="Prêt à">{fmtTime(o.readyMs)}</td>
+              <td data-label="Mode">{o.mode === 'emporter' ? 'À emporter' : 'Sur place'}</td>
+              <td data-label="Statut">{STATUS[o.status] ?? o.status}</td>
+              <td className="mono num" data-label="Total">{fmtPrice(o.totalCents)}</td>
+              <td data-label="En caisse">{o.cashedInRegister ? 'Oui' : o.status === 'cancelled' ? '—' : <span className="chip">À saisir</span>}</td>
             </tr>
           ))}
-          {orders.length === 0 && <tr><td colSpan={6} className="muted">Aucune vente pour l'instant.</td></tr>}
+          {orders.length === 0 && <tr><td colSpan={6}><div className="empty-state">Aucune vente pour l'instant. Les commandes payées en ligne apparaîtront ici, prêtes à être exportées pour votre comptable.</div></td></tr>}
         </tbody>
       </table>
     </section>

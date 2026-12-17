@@ -1,5 +1,6 @@
 import { useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
+import { NotFound, TicketSkeleton } from '../components/Loading.jsx'
 import { fmtPrice, fmtTime, minutesUntil, shortId } from '../lib/format.js'
 import { api } from '../lib/api/index.js'
 import { useData } from '../lib/useData.js'
@@ -19,8 +20,8 @@ export default function Tracking() {
   const { id } = useParams()
   const now = useNow(5000)
   const { data: order, loading, reload } = useData(() => api.loadOrder(id), [id], { watch: localWatch, poll: 5000 })
-  if (loading) return <main className="client"><p>Chargement…</p></main>
-  if (!order) return <main className="client"><p>Commande introuvable.</p></main>
+  if (loading) return <TicketSkeleton label="Chargement de votre commande…" />
+  if (!order) return <NotFound title="Commande introuvable"><p className="muted">Ce lien de suivi ne correspond à aucune commande. Ouvrez le lien reçu après votre paiement.</p></NotFound>
   const act = (fn) => async () => {
     await fn().catch(() => {})
     reload()
@@ -39,52 +40,69 @@ export default function Tracking() {
       </header>
       <section className="ticket stack">
         <div className="upper muted">{order.restaurantName}</div>
-        {cancelled ? (
-          <div className="alert">Cette commande a été annulée.</div>
-        ) : done ? (
-          <h1 style={{ margin: 0 }}>Bon appétit, {order.customer.firstName} !</h1>
-        ) : order.status === 'ready' ? (
-          <>
-            <span className="chip ready">Prête</span>
-            <h1 style={{ margin: 0 }}>Votre commande vous attend.</h1>
-          </>
-        ) : (
-          <>
-            <div className="upper muted">Prêt à</div>
-            <div className="big-time">{fmtTime(expected)}</div>
-            <p className="muted" style={{ margin: 0 }}>
-              {order.mode === 'emporter' ? 'À emporter, au comptoir.' : 'Sur place, servi à votre arrivée.'}{' '}
-              {launched ? 'La cuisine prépare votre commande.' : `La cuisine lancera la préparation à ${fmtTime(order.launchAt)}.`}
-            </p>
-          </>
-        )}
+        <div aria-live="polite" className="stack">
+          {cancelled ? (
+            <div className="alert"><strong>Commande annulée.</strong> Si vous n'êtes pas à l'origine de l'annulation, contactez le restaurant.</div>
+          ) : done ? (
+            <h1 style={{ margin: 0 }}>Bon appétit, {order.customer.firstName} !</h1>
+          ) : order.status === 'ready' ? (
+            <>
+              <span className="chip ready solid">Prête</span>
+              <h1 style={{ margin: 0 }}>Votre commande vous attend.</h1>
+              <div className="pickup">
+                <div className="small">Donnez ce numéro {order.mode === 'emporter' ? 'au comptoir' : 'en arrivant'}</div>
+                <div className="num">{shortId(order.id)}</div>
+                <div className="small">au nom de {order.customer.firstName}</div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="upper muted">Prêt à</div>
+              <div className="big-time">{fmtTime(expected)}</div>
+              <p style={{ margin: 0 }}>
+                {order.mode === 'emporter' ? 'À emporter, au comptoir.' : 'Sur place, servi à votre arrivée.'}{' '}
+                <span className="muted">
+                  {launched ? 'La cuisine prépare votre commande.' : <>La cuisine la lancera à <span className="mono">{fmtTime(order.launchAt)}</span>, pour qu'elle soit chaude à votre arrivée.</>}
+                </span>
+              </p>
+            </>
+          )}
+        </div>
 
-        <ol className="row wrap" style={{ listStyle: 'none', padding: 0, margin: 0 }} aria-label="Avancement">
-          {STEPS.map((s, i) => (
-            <li key={s.id} className={`chip ${i <= rank && !cancelled ? 'dark' : ''}`} aria-current={i === rank ? 'step' : undefined}>
-              {s.label}
-            </li>
-          ))}
-        </ol>
+        {!cancelled && (
+          <ol className="track" aria-label="Avancement de la commande">
+            {STEPS.map((s, i) => (
+              <li key={s.id} className={i <= rank || done ? 'done' : ''} aria-current={i === rank && !done ? 'step' : undefined}>
+                {s.label}
+              </li>
+            ))}
+          </ol>
+        )}
 
         {!done && !cancelled && (
           <>
             <hr className="cut" />
             {order.arrivedAt ? (
-              <div className="notice">Vous êtes signalé comme arrivé. {order.status === 'ready' ? 'Présentez-vous au comptoir.' : 'Votre commande arrive.'}</div>
+              <div className="notice">
+                <strong>Le restaurant sait que vous êtes là.</strong>{' '}
+                {order.status === 'ready' ? 'Présentez-vous au comptoir.' : 'Votre commande arrive.'}
+              </div>
             ) : (
               <div className="stack">
                 <h2 style={{ margin: 0, fontSize: 18 }}>Votre arrivée</h2>
+                <button className="btn block lg" onClick={act(() => api.clientArrived(id))}>Je suis là</button>
                 {!launched && (
-                  <div className="row wrap">
-                    <button className="btn sm ghost" onClick={act(() => api.clientShift(id, 10))}>Je serai en retard de 10 min</button>
-                    <button className="btn sm ghost" onClick={act(() => api.clientEta(id, 10))}>J'arrive dans 10 min</button>
-                  </div>
+                  <>
+                    <p className="small muted" style={{ margin: 0 }}>Un imprévu ? Prévenez la cuisine, elle décale la préparation.</p>
+                    <div className="duo">
+                      <button className="btn sm ghost" onClick={act(() => api.clientEta(id, 10))}>J'arrive dans 10 min</button>
+                      <button className="btn sm ghost" onClick={act(() => api.clientShift(id, 10))}>10 min de retard</button>
+                    </div>
+                  </>
                 )}
                 {order.etaMs && !launched && (
-                  <p className="small muted" style={{ margin: 0 }}>Arrivée annoncée à {fmtTime(order.etaMs)}, dans {Math.max(0, minutesUntil(order.etaMs, now))} min.</p>
+                  <p className="small" role="status" style={{ margin: 0 }}>Arrivée annoncée à <span className="mono">{fmtTime(order.etaMs)}</span>, dans {Math.max(0, minutesUntil(order.etaMs, now))} min.</p>
                 )}
-                <button className="btn block" onClick={act(() => api.clientArrived(id))}>Je suis là</button>
               </div>
             )}
           </>
@@ -98,11 +116,11 @@ export default function Tracking() {
           </div>
         ))}
         <div className="row between" style={{ fontWeight: 900 }}>
-          <span>Payé</span>
+          <span>Payé TTC</span>
           <span className="mono">{fmtPrice(order.totalCents)}</span>
         </div>
         <p className="small muted" style={{ margin: 0 }}>
-          Gardez cette page ouverte : elle se met à jour toute seule. Annulation gratuite tant que la cuisine n'a pas lancé la préparation (règle à confirmer).
+          Cette page se met à jour toute seule : gardez-la ouverte ou ajoutez-la à vos favoris. Annulation gratuite tant que la cuisine n'a pas lancé la préparation (règle à confirmer).
         </p>
       </section>
     </main>
