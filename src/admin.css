@@ -112,6 +112,6 @@
   .adm-table.stack-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .adm-table.stack-table tr { border-bottom: 2px solid var(--ink); padding: 8px 0; }
   .adm-table.stack-table td { border: 0; padding: 6px 12px; text-align: left !important; }
-  .adm-table.stack-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .adm-table.stack-table td[data-label]::before { content: attr(data-label); display: block; font-family: var(--font); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .adm-table.stack-table td.num { font-family: var(--mono); }
 }
