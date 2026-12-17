@@ -113,12 +113,30 @@ function Ticket({ order, now, restaurant, act }) {
         <span className="mono" style={{ fontWeight: 700 }}>N° {shortId(order.id)}</span>
         <span className="chip">{order.mode === 'emporter' ? 'À emporter' : 'Sur place'}</span>
       </div>
-      <div className="small" style={{ marginTop: 4 }}>{order.customer.firstName}</div>
-      <ul>
-        {order.lines.map((l) => (
-          <li key={l.itemId}>{l.qty} × {l.name}</li>
-        ))}
-      </ul>
+      <div className="small" style={{ marginTop: 4 }}>
+        {order.groupId ? `Groupe de ${order.customer.firstName} · ${new Set(order.lines.map((l) => l.forName)).size} pers.` : order.customer.firstName}
+      </div>
+      {(order.rewardApplied || order.companyId) && (
+        <div className="row wrap" style={{ marginTop: 6, gap: 6 }}>
+          {order.rewardApplied && <span className="chip dark">Fidélité : récompense</span>}
+          {order.companyId && <span className="chip">Code entreprise</span>}
+        </div>
+      )}
+      {order.groupId ? (
+        // Bon nominatif : une section par personne pour emballer et appeler chacun.
+        Object.entries(Object.groupBy ? Object.groupBy(order.lines, (l) => l.forName ?? '') : groupLines(order.lines)).map(([name, ls]) => (
+          <div key={name} style={{ marginTop: 8 }}>
+            <div className="upper">{name}</div>
+            <ul style={{ margin: '2px 0' }}>{ls.map((l, i) => <li key={i}>{l.qty} × {l.name}</li>)}</ul>
+          </div>
+        ))
+      ) : (
+        <ul>
+          {order.lines.map((l) => (
+            <li key={l.itemId}>{l.qty} × {l.name}</li>
+          ))}
+        </ul>
+      )}
       {allergens.length > 0 && <div className="small muted">Allergènes : {allergens.map(allergenLabel).join(', ')}</div>}
       {order.payments?.some((p) => p.kind === 'meal_voucher') && (
         // À reporter tel quel dans la caisse : deux modes de règlement distincts.
@@ -191,4 +209,11 @@ function beep(ref) {
   } catch {
     /* navigateur sans audio */
   }
+}
+
+function groupLines(lines) {
+  return lines.reduce((acc, l) => {
+    ;(acc[l.forName ?? ''] ??= []).push(l)
+    return acc
+  }, {})
 }
