@@ -185,3 +185,7 @@ end $$;
 grant execute on function public.advance_order(uuid, public.order_status) to authenticated;
 
 alter publication supabase_realtime add table public.orders;
+
+-- Les fonctions SECURITY DEFINER sont exécutables par PUBLIC par défaut : on retire anon.
+revoke execute on function public.advance_order(uuid, public.order_status) from public, anon;
+grant execute on function public.advance_order(uuid, public.order_status) to authenticated;
