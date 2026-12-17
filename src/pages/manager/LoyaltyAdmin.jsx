@@ -128,7 +128,7 @@ function CompanyRow({ company, save, remove }) {
       <td><input className="input" aria-label="Nom de l'entreprise" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} /></td>
       <td><input className="input mono" aria-label="Code" value={c.code} onChange={(e) => setC({ ...c, code: e.target.value.toUpperCase() })} /></td>
       <td><input className="input mono" aria-label="Remise en pourcentage" type="number" min="0" max="50" value={c.discountPct} onChange={(e) => setC({ ...c, discountPct: e.target.value })} /></td>
-      <td><input type="checkbox" aria-label="Code actif" checked={c.active} onChange={(e) => setC({ ...c, active: e.target.checked })} /></td>
+      <td><input type="checkbox" className="cell-check" aria-label={`Code ${c.code || ""} actif`} checked={c.active} onChange={(e) => setC({ ...c, active: e.target.checked })} /></td>
       <td className="row">
         <button className="btn sm" disabled={!dirty} onClick={() => save(c)}>Enregistrer</button>
         <button className="btn sm ghost" onClick={() => remove(company)} aria-label={`Supprimer ${company.name}`}>Supprimer</button>

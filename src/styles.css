@@ -155,10 +155,12 @@ textarea.input { padding: 10px 12px; min-height: 80px; }
 .count.urgent { border-color: var(--urgent); }
 .count.urgent .count-value { color: var(--urgent); }
 .loadbars { list-style: none; margin: 0; padding: 0; }
-.loadbars li { display: grid; grid-template-columns: 64px 1fr 56px 64px; gap: 8px; align-items: center; min-height: 28px; }
+.loadbars li { display: grid; grid-template-columns: max-content 1fr 56px 64px; gap: 8px; align-items: center; min-height: 28px; }
+.loadbars li > :first-child { white-space: nowrap; }
 .loadbars .bar { height: 10px; background: var(--inox); border-radius: 5px; overflow: hidden; }
 .loadbars .bar > i { display: block; height: 100%; background: var(--ink); transition: width 200ms ease-out; }
 .loadbars li.busy .tag { font-weight: 700; }
 .loadbars li.full .bar > i { background: var(--urgent); }
 .loadbars li.full .tag { color: var(--urgent); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .loadbars .bar > i { transition: none; } }
+.cell-check { width: 24px; height: 24px; accent-color: var(--ink); margin: 0; }
