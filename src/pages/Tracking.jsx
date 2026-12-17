@@ -1,8 +1,11 @@
 import { useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
 import { fmtPrice, fmtTime, minutesUntil, shortId } from '../lib/format.js'
-import { announceEta, getOrder, getRestaurant, markArrived, shiftReady } from '../lib/store.js'
-import { useNow, useStoreState } from '../lib/useStore.js'
+import { api } from '../lib/api/index.js'
+import { useData } from '../lib/useData.js'
+import { useNow } from '../lib/useStore.js'
+
+const localWatch = api.mode === 'local' ? (cb) => api.watch(null, cb) : undefined
 
 const STEPS = [
   { id: 'scheduled', label: 'Commande reçue' },
@@ -14,11 +17,14 @@ const RANK = { held: 0, scheduled: 0, to_launch: 0, preparing: 1, ready: 2, hand
 
 export default function Tracking() {
   const { id } = useParams()
-  useStoreState()
   const now = useNow(5000)
-  const order = getOrder(id)
+  const { data: order, loading, reload } = useData(() => api.loadOrder(id), [id], { watch: localWatch, poll: 5000 })
+  if (loading) return <main className="client"><p>Chargement…</p></main>
   if (!order) return <main className="client"><p>Commande introuvable.</p></main>
-  const restaurant = getRestaurant(order.restaurantSlug)
+  const act = (fn) => async () => {
+    await fn().catch(() => {})
+    reload()
+  }
   const expected = order.etaMs ?? order.readyMs
   const rank = RANK[order.status] ?? 0
   const launched = rank >= 1
@@ -32,7 +38,7 @@ export default function Tracking() {
         <span className="mono small">N° {shortId(order.id)}</span>
       </header>
       <section className="ticket stack">
-        <div className="upper muted">{restaurant?.name}</div>
+        <div className="upper muted">{order.restaurantName}</div>
         {cancelled ? (
           <div className="alert">Cette commande a été annulée.</div>
         ) : done ? (
@@ -71,14 +77,14 @@ export default function Tracking() {
                 <h2 style={{ margin: 0, fontSize: 18 }}>Votre arrivée</h2>
                 {!launched && (
                   <div className="row wrap">
-                    <button className="btn sm ghost" onClick={() => shiftReady(order.id, 10)}>Je serai en retard de 10 min</button>
-                    <button className="btn sm ghost" onClick={() => announceEta(order.id, 10)}>J'arrive dans 10 min</button>
+                    <button className="btn sm ghost" onClick={act(() => api.clientShift(id, 10))}>Je serai en retard de 10 min</button>
+                    <button className="btn sm ghost" onClick={act(() => api.clientEta(id, 10))}>J'arrive dans 10 min</button>
                   </div>
                 )}
                 {order.etaMs && !launched && (
                   <p className="small muted" style={{ margin: 0 }}>Arrivée annoncée à {fmtTime(order.etaMs)}, dans {Math.max(0, minutesUntil(order.etaMs, now))} min.</p>
                 )}
-                <button className="btn block" onClick={() => markArrived(order.id)}>Je suis là</button>
+                <button className="btn block" onClick={act(() => api.clientArrived(id))}>Je suis là</button>
               </div>
             )}
           </>
@@ -86,7 +92,7 @@ export default function Tracking() {
 
         <hr className="cut" />
         {order.lines.map((l) => (
-          <div className="row between small" key={l.itemId}>
+          <div className="row between small" key={l.itemId ?? l.name}>
             <span>{l.qty} × {l.name}</span>
             <span className="mono">{fmtPrice(l.priceCents * l.qty)}</span>
           </div>

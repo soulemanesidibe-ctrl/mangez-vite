@@ -1,0 +1,191 @@
+// Adaptateur Supabase. Le client public passe uniquement par des fonctions SQL
+// (place_order, pay_test, order_by_token…) ; l'équipe lit ses commandes via RLS et temps réel.
+import { createClient } from '@supabase/supabase-js'
+
+export const mode = 'supabase'
+
+const url = import.meta.env.VITE_SUPABASE_URL
+const sb = url ? createClient(url, import.meta.env.VITE_SUPABASE_ANON_KEY) : null
+const ms = (iso) => (iso ? Date.parse(iso) : null)
+const iso = (t) => new Date(t).toISOString()
+
+function check({ data, error }) {
+  if (error) throw new Error(error.message)
+  return data
+}
+
+function toMenuItem(m) {
+  return {
+    id: m.id,
+    name: m.name,
+    category: m.category,
+    priceCents: m.price_cents,
+    prepMin: m.prep_min,
+    units: m.units,
+    allergens: m.allergens ?? [],
+    allergensChecked: m.allergens_checked,
+    meatOrigin: m.meat_origin ?? '',
+    available: m.available,
+  }
+}
+
+export async function loadRestaurant(slug) {
+  const r = check(await sb.from('restaurants').select('*').eq('slug', slug).maybeSingle())
+  if (!r) return null
+  const menu = check(await sb.from('menu_items').select('*').eq('restaurant_id', r.id).order('category').order('name'))
+  return {
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    address: r.address,
+    settings: r.settings,
+    openingHours: r.opening_hours,
+    capacityRules: [],
+    closedSlots: (r.closed_slots ?? []).map(ms),
+    cashRegister: r.cash_register,
+    menu: menu.map(toMenuItem),
+  }
+}
+
+// Le client ne voit que la charge agrégée par créneau, jamais les commandes.
+export async function loadPublicOrders(restaurant) {
+  const data = check(await sb.rpc('public_load', { p_slug: restaurant.slug }))
+  const loads = data.loads.map((l) => ({ id: `slot-${l.slot}`, status: 'scheduled', launchAt: l.slot, units: Number(l.units) }))
+  const preparing = Array.from({ length: data.preparing }, (_, i) => ({ id: `prep-${i}`, status: 'preparing', launchAt: 0, units: 0 }))
+  return [...loads, ...preparing]
+}
+
+export async function placeOrder({ restaurant, lines, readyMs, mode: m, customer }) {
+  const res = check(
+    await sb.rpc('place_order', {
+      p_slug: restaurant.slug,
+      p_lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty })),
+      p_ready: iso(readyMs),
+      p_mode: m,
+      p_first_name: customer.firstName,
+      p_phone: customer.phone,
+    }),
+  )
+  return res.ok ? { ok: true, ref: res.token, holdUntil: res.holdUntil } : { ok: false, reason: res.reason }
+}
+
+export async function payTest(ref, customer) {
+  return check(await sb.rpc('pay_test', { p_token: ref, p_first_name: customer.firstName, p_phone: customer.phone }))
+}
+export async function cancelHeld(ref) {
+  check(await sb.rpc('cancel_held', { p_token: ref }))
+}
+export async function loadOrder(ref) {
+  const o = check(await sb.rpc('order_by_token', { p_token: ref }))
+  return o ? { ...o, lines: o.lines ?? [] } : null
+}
+export async function clientEta(ref, minutes) {
+  check(await sb.rpc('client_eta', { p_token: ref, p_minutes: minutes, p_shift: null }))
+}
+export async function clientShift(ref, minutes) {
+  check(await sb.rpc('client_eta', { p_token: ref, p_minutes: null, p_shift: minutes }))
+}
+export async function clientArrived(ref) {
+  check(await sb.rpc('client_arrived', { p_token: ref }))
+}
+
+export async function loadOrders(restaurant) {
+  const since = new Date(Date.now() - 24 * 3600e3).toISOString()
+  const rows = check(
+    await sb.from('orders').select('*, order_items(*)').eq('restaurant_id', restaurant.id).gte('created_at', since).order('launch_at'),
+  )
+  return rows.map((o) => ({
+    id: o.id,
+    restaurantId: o.restaurant_id,
+    status: o.status,
+    mode: o.mode,
+    customer: { firstName: o.customer_first_name, phone: o.customer_phone ?? '' },
+    readyMs: ms(o.ready_at),
+    etaMs: ms(o.eta_at),
+    launchAt: ms(o.launch_at),
+    holdUntil: ms(o.hold_until),
+    units: o.units,
+    prepMin: o.prep_min,
+    totalCents: o.total_cents,
+    cashedInRegister: o.cashed_in_register,
+    arrivedAt: ms(o.arrived_at),
+    paidAt: ms(o.paid_at),
+    lines: o.order_items.map((i) => ({ itemId: i.menu_item_id, name: i.name, qty: i.qty, priceCents: i.unit_price_cents, allergens: i.allergens })),
+  }))
+}
+
+const NEXT = { to_launch: 'preparing', scheduled: 'preparing', preparing: 'ready', ready: 'handed_over' }
+export async function advance(order) {
+  check(await sb.rpc('advance_order', { p_order: order.id, p_to: NEXT[order.status] }))
+}
+export async function setCashed(order, value) {
+  check(await sb.rpc('set_cashed', { p_order: order.id, p_value: value }))
+}
+export async function tick(restaurant) {
+  check(await sb.rpc('tick_orders', { p_restaurant: restaurant.id }))
+}
+
+export async function saveRestaurantSettings(restaurant, patch) {
+  const row = {}
+  if (patch.settings) row.settings = patch.settings
+  if (patch.closedSlots) row.closed_slots = patch.closedSlots.map(iso)
+  if (patch.cashRegister) row.cash_register = patch.cashRegister
+  check(await sb.from('restaurants').update(row).eq('id', restaurant.id))
+}
+
+export async function saveMenuItem(restaurant, item) {
+  check(
+    await sb
+      .from('menu_items')
+      .update({
+        name: item.name,
+        category: item.category,
+        price_cents: item.priceCents,
+        prep_min: item.prepMin,
+        units: item.units,
+        allergens: item.allergens,
+        // Le gérant a vu et enregistré la liste des allergènes de ce plat.
+        allergens_checked: true,
+        meat_origin: item.meatOrigin || null,
+        available: item.available,
+      })
+      .eq('id', item.id)
+      .eq('restaurant_id', restaurant.id),
+  )
+}
+export async function addMenuItem(restaurant) {
+  const row = check(
+    await sb.from('menu_items').insert({ restaurant_id: restaurant.id, name: 'Nouveau plat', price_cents: 1000, prep_min: 5, units: 1 }).select().single(),
+  )
+  return toMenuItem(row)
+}
+export async function deleteMenuItem(restaurant, id) {
+  check(await sb.from('menu_items').delete().eq('id', id).eq('restaurant_id', restaurant.id))
+}
+
+// Équipe : temps réel sur les commandes du restaurant (filtré, et RLS côté serveur).
+export function watch(restaurant, cb) {
+  if (!restaurant) return () => {}
+  const ch = sb
+    .channel(`orders-${restaurant.id}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${restaurant.id}` }, cb)
+    .subscribe()
+  return () => sb.removeChannel(ch)
+}
+
+export async function getUser() {
+  const { data } = await sb.auth.getUser()
+  return data.user ? { email: data.user.email } : null
+}
+export async function signIn(email, password) {
+  const { error } = await sb.auth.signInWithPassword({ email, password })
+  return error ? { ok: false, error: error.message } : { ok: true }
+}
+export async function signOut() {
+  await sb.auth.signOut()
+}
+export function onAuth(cb) {
+  const { data } = sb.auth.onAuthStateChange(() => cb())
+  return () => data.subscription.unsubscribe()
+}
+export async function resetDemo() {}

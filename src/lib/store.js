@@ -103,14 +103,14 @@ export function createOrder({ restaurant, lines, readyMs, mode, customer, now = 
 }
 
 // Paiement de test : en production, cette étape est confirmée par le webhook du prestataire.
-export function confirmPayment(id, now = Date.now()) {
+export function confirmPayment(id, customer, now = Date.now()) {
   const o = getOrder(id)
   if (!o || o.status !== 'held') return { ok: false, reason: 'not_held' }
   if (o.holdUntil < now) {
     patchOrder(id, (x) => ({ ...x, status: 'cancelled', events: event(x, 'hold_expired', now) }))
     return { ok: false, reason: 'hold_expired' }
   }
-  patchOrder(id, (x) => ({ ...x, status: 'scheduled', paidAt: now, events: event(x, 'paid', now) }))
+  patchOrder(id, (x) => ({ ...x, customer: customer ?? x.customer, status: 'scheduled', paidAt: now, events: event(x, 'paid', now) }))
   return { ok: true }
 }
 

@@ -2,16 +2,24 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
 import { allergenLabel } from '../lib/allergens.js'
-import { readyOptions } from '../lib/engine.js'
+import { api } from '../lib/api/index.js'
+import { counterProposal, readyOptions } from '../lib/engine.js'
 import { fmtPrice, fmtTime, minutesUntil } from '../lib/format.js'
-import { cancelOrder, confirmPayment, createOrder, getRestaurant, restaurantOrders } from '../lib/store.js'
-import { useNow, useStoreState } from '../lib/useStore.js'
+import { useData } from '../lib/useData.js'
+import { useNow } from '../lib/useStore.js'
+
+const localWatch = api.mode === 'local' ? (cb) => api.watch(null, cb) : undefined
 
 export default function ClientOrder() {
   const { slug } = useParams()
-  useStoreState()
-  const restaurant = getRestaurant(slug)
   const now = useNow(15000)
+  const { data: restaurant, loading } = useData(() => api.loadRestaurant(slug), [slug], { watch: localWatch, poll: 60000 })
+  const { data: orders = [], reload: reloadLoads } = useData(
+    () => (restaurant ? api.loadPublicOrders(restaurant) : []),
+    [restaurant?.id],
+    { watch: localWatch, poll: 20000 },
+  )
+  const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
   const [cart, setCart] = useState({})
   const [step, setStep] = useState('menu')
@@ -33,43 +41,62 @@ export default function ClientOrder() {
     [cart, restaurant],
   )
 
+  if (loading) return <main className="client"><p>Chargement…</p></main>
   if (!restaurant) return <main className="client"><p>Restaurant introuvable.</p></main>
 
   const total = lines.reduce((s, l) => s + l.priceCents * l.qty, 0)
   const count = lines.reduce((s, l) => s + l.qty, 0)
-  const orders = restaurantOrders(restaurant.id)
   const options = lines.length ? readyOptions({ restaurant, orders, lines, nowMs: now }) : []
   const categories = [...new Set(restaurant.menu.map((m) => m.category))]
   const setQty = (id, d) => setCart((c) => ({ ...c, [id]: Math.max(0, (c[id] ?? 0) + d) }))
 
-  function reserve(ms) {
-    const res = createOrder({ restaurant, lines, readyMs: ms, mode, customer })
-    if (!res.ok) {
-      setRefusal({ ...res, readyMs: ms })
-      return
+  async function reserve(ms) {
+    setBusy(true)
+    try {
+      const res = await api.placeOrder({ restaurant, lines, readyMs: ms, mode, customer: { firstName: '-', phone: '' } })
+      if (!res.ok) {
+        // Créneau rempli entre-temps : on relit la charge pour proposer les horaires libres les plus proches.
+        const fresh = await api.loadPublicOrders(restaurant)
+        reloadLoads()
+        const proposal = res.reason === 'full' ? counterProposal({ restaurant, orders: fresh, lines, readyMs: ms, nowMs: Date.now() }) : null
+        setRefusal({ reason: res.reason, proposal, readyMs: ms })
+        return
+      }
+      setRefusal(null)
+      setReadyMs(ms)
+      setHeld(res)
+      setStep('pay')
+    } catch {
+      setRefusal({ reason: 'network' })
+    } finally {
+      setBusy(false)
     }
-    setRefusal(null)
-    setReadyMs(ms)
-    setHeld(res.order)
-    setStep('pay')
   }
 
-  function back() {
-    if (held) cancelOrder(held.id)
+  async function back() {
+    if (held) await api.cancelHeld(held.ref).catch(() => {})
     setHeld(null)
+    reloadLoads()
     setStep(step === 'pay' ? 'time' : 'menu')
   }
 
-  function pay(e) {
+  async function pay(e) {
     e.preventDefault()
-    const res = confirmPayment(held.id)
-    if (!res.ok) {
-      setHeld(null)
-      setStep('time')
-      setRefusal({ reason: 'hold_expired' })
-      return
+    setBusy(true)
+    try {
+      const res = await api.payTest(held.ref, customer)
+      if (!res.ok) {
+        setHeld(null)
+        setStep('time')
+        setRefusal({ reason: 'hold_expired' })
+        return
+      }
+      navigate(`/suivi/${held.ref}`)
+    } catch {
+      setRefusal({ reason: 'network' })
+    } finally {
+      setBusy(false)
     }
-    navigate(`/suivi/${held.id}`)
   }
 
   const allergenSet = [...new Set(lines.flatMap((l) => l.allergens))]
@@ -132,12 +159,14 @@ export default function ClientOrder() {
           {refusal?.reason === 'full' && <Refusal refusal={refusal} onPick={reserve} />}
           {refusal?.reason === 'hold_expired' && <div className="alert">Le délai de paiement de 5 minutes est dépassé. Choisissez à nouveau votre horaire.</div>}
           {refusal?.reason === 'too_soon' && <div className="alert">Cet horaire est trop proche pour préparer votre commande. Choisissez un horaire suivant.</div>}
+          {refusal?.reason === 'menu_changed' && <div className="alert">La carte vient de changer (plat épuisé ?). Revenez au panier pour vérifier.</div>}
+          {refusal?.reason === 'network' && <div className="alert">Connexion impossible. Vérifiez votre réseau et réessayez.</div>}
           {options.length === 0 ? (
             <div className="notice">Aucun horaire disponible pour le moment. Revenez pour le prochain service.</div>
           ) : (
             <div className="times">
               {options.map((o) => (
-                <button key={o.readyMs} className="time" disabled={!o.ok} aria-pressed={readyMs === o.readyMs} onClick={() => reserve(o.readyMs)}>
+                <button key={o.readyMs} className="time" disabled={!o.ok || busy} aria-pressed={readyMs === o.readyMs} onClick={() => reserve(o.readyMs)}>
                   {fmtTime(o.readyMs)}
                 </button>
               ))}
@@ -186,7 +215,8 @@ export default function ClientOrder() {
             <input className="input" type="tel" autoComplete="tel" inputMode="tel" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
           </label>
           <div className="notice small">Paiement de test : aucune carte n'est débitée. Le prestataire de paiement agréé sera branché ensuite.</div>
-          <button className="btn block" type="submit" disabled={!allergensSeen || !customer.firstName}>
+          {refusal?.reason === 'network' && <div className="alert">Connexion impossible. Réessayez.</div>}
+          <button className="btn block" type="submit" disabled={!allergensSeen || !customer.firstName || busy}>
             Payer {fmtPrice(total)}
           </button>
         </form>

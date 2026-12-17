@@ -25,6 +25,10 @@ Puis ouvrir http://localhost:5173 :
 | Écran cuisine et comptoir | `/cuisine/chez-demo` | la cuisine, sur tablette |
 | Espace gérant | `/gerant/chez-demo` | carte, créneaux, réglages, ventes |
 
+**Avec la vraie base (Paris)** : copier `.env.example` en `.env.local` avant `npm run dev`.
+Les commandes passent alors d'un appareil à l'autre. L'écran cuisine et l'espace gérant demandent
+un compte d'équipe : voir `docs/comptes-demo.md`.
+
 **Mode démo local** : sans variables Supabase, les données restent dans le navigateur et les
 onglets se synchronisent entre eux. Ouvrez la page client et l'écran cuisine dans deux onglets du
 même navigateur. Le paiement est simulé, aucune carte n'est débitée.
@@ -43,11 +47,12 @@ Le moteur (`src/lib/engine.js`) est couvert par les exemples chiffrés du cahier
 ## Structure
 
 - `src/lib/engine.js` : moteur pur (heure de lancement, capacité par créneau, contre-proposition).
-- `src/lib/store.js` : stockage du mode démo (navigateur). À remplacer par l'adaptateur Supabase.
+- `src/lib/api/` : deux adaptateurs au même contrat, `local.js` (navigateur) et `supabase.js` (base).
+- `src/lib/store.js` : stockage du mode démo local.
 - `src/pages/` : client, suivi, cuisine, gérant.
 - `supabase/migrations/` : schéma multi-restaurants avec RLS, prêt à appliquer.
 
 ## Pas encore branché
 
-Base Supabase (projet à créer), prestataire de paiement agréé, titres-restaurant, HubRise,
+Prestataire de paiement agréé, titres-restaurant, HubRise,
 géolocalisation, SMS, impression du bon, comptes et connexion de l'équipe du restaurant.

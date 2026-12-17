@@ -4,8 +4,10 @@ import Logo from '../components/Logo.jsx'
 import { allergenLabel } from '../lib/allergens.js'
 import { isLate } from '../lib/engine.js'
 import { fmtTime, minutesUntil, shortId } from '../lib/format.js'
-import { advance, getRestaurant, restaurantOrders, setCashed, tick } from '../lib/store.js'
-import { useNow, useStoreState } from '../lib/useStore.js'
+import RequireStaff from '../components/RequireStaff.jsx'
+import { api } from '../lib/api/index.js'
+import { useData } from '../lib/useData.js'
+import { useNow } from '../lib/useStore.js'
 
 const COLUMNS = [
   { id: 'scheduled', title: 'À venir' },
@@ -15,22 +17,35 @@ const COLUMNS = [
 ]
 
 export default function Kitchen() {
+  return (
+    <RequireStaff>
+      <KitchenBoard />
+    </RequireStaff>
+  )
+}
+
+function KitchenBoard() {
   const { slug } = useParams()
-  useStoreState()
   const now = useNow(1000)
-  const restaurant = getRestaurant(slug)
+  const { data: restaurant, loading } = useData(() => api.loadRestaurant(slug), [slug], { watch: (cb) => api.watch(null, cb) })
+  const { data: orders = [], reload } = useData(
+    () => (restaurant ? api.loadOrders(restaurant) : []),
+    [restaurant?.id],
+    { watch: (cb) => api.watch(restaurant, cb), poll: 15000 },
+  )
   const [sound, setSound] = useState(false)
   const audio = useRef(null)
   const seen = useRef(new Set())
 
   useEffect(() => {
     if (!restaurant) return
-    tick(restaurant)
-    const t = setInterval(() => tick(restaurant), 5000)
+    const run = () => api.tick(restaurant).then(reload).catch(() => {})
+    run()
+    const t = setInterval(run, 10000)
     return () => clearInterval(t)
-  }, [restaurant])
+  }, [restaurant?.id])
 
-  const orders = restaurant ? restaurantOrders(restaurant.id) : []
+  const act = (fn) => fn().then(reload).catch((e) => alert(e.message))
   const toLaunch = orders.filter((o) => o.status === 'to_launch')
 
   useEffect(() => {
@@ -39,6 +54,7 @@ export default function Kitchen() {
     if (fresh.length && sound) beep(audio)
   }, [toLaunch.map((o) => o.id).join(), sound])
 
+  if (loading) return <p>Chargement…</p>
   if (!restaurant) return <p>Restaurant introuvable.</p>
 
   const byCol = (id) =>
@@ -52,6 +68,7 @@ export default function Kitchen() {
         <div className="row">
           <Logo />
           <span>{restaurant.name} · cuisine</span>
+          {api.mode === 'supabase' && <button className="btn sm ghost" style={{ color: '#fff', borderColor: '#fff' }} onClick={() => api.signOut()}>Se déconnecter</button>}
         </div>
         <div className="row">
           <span className="mono" style={{ fontSize: 22 }}>{fmtTime(now)}</span>
@@ -71,7 +88,7 @@ export default function Kitchen() {
               </h2>
               <div className="stack">
                 {list.map((o) => (
-                  <Ticket key={o.id} order={o} now={now} restaurant={restaurant} />
+                  <Ticket key={o.id} order={o} now={now} restaurant={restaurant} act={act} />
                 ))}
                 {list.length === 0 && <p className="muted small">Rien pour l'instant.</p>}
               </div>
@@ -83,7 +100,7 @@ export default function Kitchen() {
   )
 }
 
-function Ticket({ order, now, restaurant }) {
+function Ticket({ order, now, restaurant, act }) {
   const expected = order.etaMs ?? order.readyMs
   const cls = { scheduled: 'upcoming', to_launch: 'go', ready: 'done' }[order.status] ?? ''
   const late = isLate(order, restaurant, now)
@@ -115,13 +132,13 @@ function Ticket({ order, now, restaurant }) {
             <span className="small">Prêt pour <span className="mono">{fmtTime(expected)}</span></span>
             <span className="countdown" aria-label="Minutes avant l'arrivée">{Math.max(0, minutesUntil(expected, now))} min</span>
           </div>
-          <button className="btn urgent block" style={{ marginTop: 8 }} onClick={() => advance(order.id)}>Lancer</button>
+          <button className="btn urgent block" style={{ marginTop: 8 }} onClick={() => act(() => api.advance(order))}>Lancer</button>
         </>
       )}
       {order.status === 'preparing' && (
         <>
           <div className="small" style={{ marginTop: 8 }}>Prêt pour <span className="mono">{fmtTime(expected)}</span></div>
-          <button className="btn ready block" style={{ marginTop: 8 }} onClick={() => advance(order.id)}>Prête</button>
+          <button className="btn ready block" style={{ marginTop: 8 }} onClick={() => act(() => api.advance(order))}>Prête</button>
         </>
       )}
       {order.status === 'ready' && (
@@ -135,14 +152,14 @@ function Ticket({ order, now, restaurant }) {
               <span className="small">Arrivée prévue <span className="mono">{fmtTime(expected)}</span></span>
             )}
           </div>
-          <button className="btn block" style={{ marginTop: 8 }} onClick={() => advance(order.id)} disabled={manualRegister && !order.cashedInRegister}>
+          <button className="btn block" style={{ marginTop: 8 }} onClick={() => act(() => api.advance(order))} disabled={manualRegister && !order.cashedInRegister}>
             Remise
           </button>
         </>
       )}
       {manualRegister && order.status !== 'scheduled' && (
         <label className="row small" style={{ marginTop: 8, fontWeight: 700 }}>
-          <input type="checkbox" checked={order.cashedInRegister} onChange={(e) => setCashed(order.id, e.target.checked)} />
+          <input type="checkbox" checked={order.cashedInRegister} onChange={(e) => act(() => api.setCashed(order, e.target.checked))} />
           <span>Encaissée dans la caisse (payée en ligne)</span>
         </label>
       )}

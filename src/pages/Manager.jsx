@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
 import { ALLERGENS } from '../lib/allergens.js'
 import { DEFAULT_SETTINGS, MIN, SLOT_MIN, slotCapacity, slotLoads, slotStart } from '../lib/engine.js'
 import { fmtDay, fmtPrice, fmtTime, shortId } from '../lib/format.js'
-import { getRestaurant, restaurantOrders, saveRestaurant } from '../lib/store.js'
-import { useNow, useStoreState } from '../lib/useStore.js'
+import RequireStaff from '../components/RequireStaff.jsx'
+import { api } from '../lib/api/index.js'
+import { useData } from '../lib/useData.js'
+import { useNow } from '../lib/useStore.js'
 
 const TABS = [
   { id: 'carte', label: 'Carte' },
@@ -15,10 +17,18 @@ const TABS = [
 ]
 
 export default function Manager() {
+  return (
+    <RequireStaff>
+      <ManagerSpace />
+    </RequireStaff>
+  )
+}
+
+function ManagerSpace() {
   const { slug } = useParams()
-  useStoreState()
-  const restaurant = getRestaurant(slug)
+  const { data: restaurant, loading, reload } = useData(() => api.loadRestaurant(slug), [slug], { watch: (cb) => api.watch(null, cb) })
   const [tab, setTab] = useState('carte')
+  if (loading) return <p>Chargement…</p>
   if (!restaurant) return <p>Restaurant introuvable.</p>
 
   return (
@@ -35,23 +45,27 @@ export default function Manager() {
           <button key={t.id} className={`btn sm ${tab === t.id ? '' : 'ghost'}`} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </nav>
-      {tab === 'carte' && <Menu restaurant={restaurant} />}
-      {tab === 'creneaux' && <Slots restaurant={restaurant} />}
-      {tab === 'reglages' && <Settings restaurant={restaurant} />}
-      {tab === 'ventes' && <Sales restaurant={restaurant} />}
+      {tab === 'carte' && <Menu restaurant={restaurant} reload={reload} />}
+      {tab === 'creneaux' && <Slots restaurant={restaurant} reload={reload} />}
+      {tab === 'reglages' && <Settings restaurant={restaurant} reload={reload} />}
+      {tab === 'ventes' && <Sales restaurant={restaurant} reload={reload} />}
     </main>
   )
 }
 
-function Menu({ restaurant }) {
+function Menu({ restaurant, reload }) {
   const [open, setOpen] = useState(null)
-  const update = (id, patch) => saveRestaurant({ ...restaurant, menu: restaurant.menu.map((m) => (m.id === id ? { ...m, ...patch } : m)) })
-  const add = () => {
-    const id = crypto.randomUUID().slice(0, 8)
-    saveRestaurant({ ...restaurant, menu: [...restaurant.menu, { id, name: 'Nouveau plat', category: 'Plats', priceCents: 1000, prepMin: 5, units: 1, allergens: [], meatOrigin: '', available: false }] })
-    setOpen(id)
+  const save = (item) => api.saveMenuItem(restaurant, item).then(reload).catch((e) => alert(e.message))
+  const add = async () => {
+    const item = await api.addMenuItem(restaurant)
+    await reload()
+    setOpen(item.id)
   }
-  const remove = (id) => confirm('Supprimer ce plat de la carte ?') && saveRestaurant({ ...restaurant, menu: restaurant.menu.filter((m) => m.id !== id) })
+  const remove = async (id) => {
+    if (!confirm('Supprimer ce plat de la carte ?')) return
+    await api.deleteMenuItem(restaurant, id).catch((e) => alert(e.message))
+    reload()
+  }
 
   return (
     <section className="ticket">
@@ -62,11 +76,11 @@ function Menu({ restaurant }) {
       <p className="small muted">Temps de préparation en minutes et poids en unités : ils fixent le moment du lancement et la charge de chaque créneau. Un plat sans allergènes vérifiés ne doit pas être mis en vente.</p>
       <table>
         <thead>
-          <tr><th>Plat</th><th>Catégorie</th><th>Prix TTC (€)</th><th>Préparation (min)</th><th>Unités</th><th>En vente</th><th></th></tr>
+          <tr><th>Plat</th><th>Catégorie</th><th>Prix TTC (€)</th><th>Préparation (min)</th><th>Unités</th><th>En vente</th><th></th><th></th></tr>
         </thead>
         <tbody>
           {restaurant.menu.map((m) => (
-            <MenuRow key={m.id} m={m} open={open === m.id} onToggle={() => setOpen(open === m.id ? null : m.id)} update={update} remove={remove} />
+            <MenuRow key={m.id} saved={m} open={open === m.id} onToggle={() => setOpen(open === m.id ? null : m.id)} save={save} remove={remove} />
           ))}
         </tbody>
       </table>
@@ -74,7 +88,11 @@ function Menu({ restaurant }) {
   )
 }
 
-function MenuRow({ m, open, onToggle, update, remove }) {
+function MenuRow({ saved, open, onToggle, save, remove }) {
+  const [m, setM] = useState(saved)
+  useEffect(() => setM(saved), [saved])
+  const update = (_id, patch) => setM((x) => ({ ...x, ...patch }))
+  const dirty = JSON.stringify(m) !== JSON.stringify(saved)
   const num = (v) => Math.max(0, Number(v) || 0)
   return (
     <>
@@ -86,10 +104,11 @@ function MenuRow({ m, open, onToggle, update, remove }) {
         <td><input className="input mono" aria-label="Unités de préparation" type="number" min="0" value={m.units} onChange={(e) => update(m.id, { units: num(e.target.value) })} /></td>
         <td><input type="checkbox" aria-label="En vente" checked={m.available} onChange={(e) => update(m.id, { available: e.target.checked })} /></td>
         <td><button className="btn sm ghost" onClick={onToggle} aria-expanded={open}>Allergènes</button></td>
+        <td><button className="btn sm" disabled={!dirty} onClick={() => save(m)}>Enregistrer</button></td>
       </tr>
       {open && (
         <tr>
-          <td colSpan={7}>
+          <td colSpan={8}>
             <div className="allergen-grid">
               {ALLERGENS.map((a) => (
                 <label key={a.id} className="row small">
@@ -110,15 +129,18 @@ function MenuRow({ m, open, onToggle, update, remove }) {
   )
 }
 
-function Slots({ restaurant }) {
+function Slots({ restaurant, reload }) {
   const now = useNow(15000)
-  const orders = restaurantOrders(restaurant.id)
+  const { data: orders = [] } = useData(() => api.loadOrders(restaurant), [restaurant.id, restaurant.closedSlots?.join()], { watch: (cb) => api.watch(restaurant, cb) })
   const loads = slotLoads(orders, now)
   const start = slotStart(now)
   const slots = Array.from({ length: 16 }, (_, i) => start + i * SLOT_MIN * MIN)
   const toggle = (ms) => {
     const closed = restaurant.closedSlots ?? []
-    saveRestaurant({ ...restaurant, closedSlots: closed.includes(ms) ? closed.filter((x) => x !== ms) : [...closed, ms] })
+    api
+      .saveRestaurantSettings(restaurant, { closedSlots: closed.includes(ms) ? closed.filter((x) => x !== ms) : [...closed, ms] })
+      .then(reload)
+      .catch((e) => alert(e.message))
   }
   return (
     <section className="ticket">
@@ -144,9 +166,19 @@ function Slots({ restaurant }) {
   )
 }
 
-function Settings({ restaurant }) {
-  const s = { ...DEFAULT_SETTINGS, ...restaurant.settings }
-  const set = (k, v) => saveRestaurant({ ...restaurant, settings: { ...s, [k]: Math.max(0, Number(v) || 0) } })
+function Settings({ restaurant, reload }) {
+  const [s, setS] = useState({ ...DEFAULT_SETTINGS, ...restaurant.settings })
+  const [cash, setCash] = useState(restaurant.cashRegister)
+  const [saved, setSaved] = useState(false)
+  const set = (k, v) => {
+    setSaved(false)
+    setS({ ...s, [k]: Math.max(0, Number(v) || 0) })
+  }
+  const submit = async () => {
+    await api.saveRestaurantSettings(restaurant, { settings: s, cashRegister: cash }).catch((e) => alert(e.message))
+    await reload()
+    setSaved(true)
+  }
   const fields = [
     ['defaultCapacity', 'Capacité par créneau de 15 min (unités)'],
     ['onsiteReservePct', 'Réserve pour les clients sans commande en ligne (%)'],
@@ -165,17 +197,20 @@ function Settings({ restaurant }) {
       ))}
       <label className="field">
         <span>Caisse du restaurant</span>
-        <select className="input" value={restaurant.cashRegister} onChange={(e) => saveRestaurant({ ...restaurant, cashRegister: e.target.value })}>
+        <select className="input" value={cash} onChange={(e) => { setSaved(false); setCash(e.target.value) }}>
           <option value="manual">Mode manuel guidé (vente à saisir dans votre caisse)</option>
           <option value="hubrise" disabled>HubRise (bientôt)</option>
         </select>
       </label>
+      <button className="btn" onClick={submit}>Enregistrer</button>
+      {saved && <p className="small" role="status">Réglages enregistrés.</p>}
     </section>
   )
 }
 
 function Sales({ restaurant }) {
-  const orders = restaurantOrders(restaurant.id).filter((o) => o.paidAt).sort((a, b) => b.paidAt - a.paidAt)
+  const { data: all = [] } = useData(() => api.loadOrders(restaurant), [restaurant.id], { watch: (cb) => api.watch(restaurant, cb) })
+  const orders = all.filter((o) => o.paidAt).sort((a, b) => b.paidAt - a.paidAt)
   const total = orders.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.totalCents, 0)
   const exportCsv = () => {
     const rows = [['numero', 'payee_le', 'pret_a', 'mode', 'statut', 'total_ttc_eur', 'encaissee_en_caisse']]
