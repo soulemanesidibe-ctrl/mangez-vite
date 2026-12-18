@@ -244,7 +244,7 @@ export default function ClientOrder() {
             L'heure affichée est celle où votre commande sera prête. Les horaires barrés sont complets.
           </p>
           {refusal?.reason === 'full' && <Refusal refusal={refusal} onPick={reserve} />}
-          {refusal?.reason === 'hold_expired' && <div className="alert">Le délai de paiement de 5 minutes est dépassé. Choisissez à nouveau votre horaire.</div>}
+          {refusal?.reason === 'hold_expired' && <div className="alert">Le délai de réservation est dépassé et l'horaire a été libéré. Choisissez à nouveau votre horaire ci-dessous, rien n'a été débité.</div>}
           {refusal?.reason === 'too_soon' && <div className="alert">Cet horaire est trop proche pour préparer votre commande. Choisissez un horaire suivant.</div>}
           {refusal?.reason === 'menu_changed' && <div className="alert">La carte vient de changer (plat épuisé ?). Revenez au panier pour vérifier.</div>}
           {refusal?.reason === 'network' && <div className="alert">Connexion impossible. Vérifiez votre réseau et réessayez.</div>}
@@ -376,6 +376,9 @@ export default function ClientOrder() {
               {payMode === 'online' ? 'Continuer vers le paiement' : `Payer ${fmtPrice(total)}`}
             </button>
           )}
+          {!intent && payMode !== 'none' && (!allergensSeen || !customer.firstName.trim()) && (
+            <p className="small muted" style={{ margin: 0 }}>Cochez les allergènes et indiquez votre prénom pour continuer.</p>
+          )}
         </form>
       )}
 
@@ -388,6 +391,12 @@ export default function ClientOrder() {
             </strong>
             {intent.parts.length > 1 && <button type="button" className="btn sm ghost" onClick={changeSplit}>Modifier la répartition</button>}
           </div>
+          {intent.parts.length > 1 && (
+            <div className="small">
+              Reste à payer :{' '}
+              <span className="mono">{fmtPrice(intent.parts.slice(partIndex).reduce((t, p) => t + p.amountCents, 0))}</span>
+            </div>
+          )}
           <StripePay
             key={intent.parts[partIndex].clientSecret}
             account={intent.account}
