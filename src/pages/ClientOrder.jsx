@@ -212,6 +212,11 @@ export default function ClientOrder() {
           <section className="ticket">
             <h1 style={{ margin: '0 0 4px' }}>{restaurant.name}</h1>
             <p className="muted small" style={{ margin: 0 }}>{restaurant.address}</p>
+            {restaurant.orderingSuspended && (
+              <div className="notice" role="status" style={{ marginTop: 12 }}>
+                La commande en ligne est momentanément indisponible dans ce restaurant. La carte reste consultable.
+              </div>
+            )}
             <p style={{ margin: '12px 0 0' }}>Choisissez vos plats, puis l'heure à laquelle vous voulez les trouver prêts.</p>
             <Link className="btn sm ghost" style={{ marginTop: 12 }} to={`/r/${slug}/groupe`}>Commander pour le bureau, à plusieurs</Link>
             {categories.map((cat) => (
@@ -244,6 +249,7 @@ export default function ClientOrder() {
             {refusal?.reason === 'too_soon' && <div className="alert"><strong>Trop proche.</strong> La cuisine n'aura pas le temps de préparer votre commande pour cet horaire. Choisissez le suivant.</div>}
             {refusal?.reason === 'menu_changed' && <div className="alert"><strong>La carte vient de changer.</strong> Un plat n'est peut-être plus disponible. <button className="btn sm ghost" style={{ marginTop: 8 }} onClick={back}>Revoir le panier</button></div>}
             {refusal?.reason === 'network' && <div className="alert"><strong>Connexion impossible.</strong> Vérifiez votre réseau, puis touchez à nouveau l'horaire voulu.</div>}
+            {refusal?.reason === 'suspended' && <div className="alert"><strong>Commande en ligne indisponible.</strong> Ce restaurant ne prend pas de commande en ligne pour le moment. Vous pouvez commander sur place.</div>}
           </div>
           {busy && <p className="small" role="status" style={{ margin: 0 }}>Réservation de l'horaire…</p>}
           {options.length === 0 ? (

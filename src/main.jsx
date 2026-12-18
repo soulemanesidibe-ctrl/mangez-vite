@@ -12,6 +12,7 @@ import ClientOrder from './pages/ClientOrder.jsx'
 import Tracking from './pages/Tracking.jsx'
 import Kitchen from './pages/Kitchen.jsx'
 import Manager from './pages/Manager.jsx'
+import Admin from './pages/Admin.jsx'
 import GroupOrder, { GroupStart } from './pages/GroupOrder.jsx'
 import LoyaltyCard from './pages/LoyaltyCard.jsx'
 
@@ -27,6 +28,7 @@ createRoot(document.getElementById('root')).render(
         <Route path="/suivi/:id" element={<Tracking />} />
         <Route path="/cuisine/:slug" element={<Kitchen />} />
         <Route path="/gerant/:slug" element={<Manager />} />
+        <Route path="/admin" element={<Admin />} />
         <Route path="*" element={<Home />} />
       </Routes>
     </BrowserRouter>

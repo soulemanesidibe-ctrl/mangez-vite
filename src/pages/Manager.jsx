@@ -6,6 +6,7 @@ import { ALLERGENS } from '../lib/allergens.js'
 import { DEFAULT_SETTINGS, MIN, SLOT_MIN, slotCapacity, slotLoads, slotStart } from '../lib/engine.js'
 import { fmtDay, fmtPrice, fmtTime, shortId } from '../lib/format.js'
 import RequireStaff from '../components/RequireStaff.jsx'
+import SubscriptionPanel from '../components/SubscriptionPanel.jsx'
 import { api } from '../lib/api/index.js'
 import { useData } from '../lib/useData.js'
 import ControlTower from './manager/ControlTower.jsx'
@@ -19,6 +20,7 @@ const TABS = [
   { id: 'creneaux', label: 'Créneaux' },
   { id: 'reglages', label: 'Réglages' },
   { id: 'ventes', label: 'Ventes' },
+  { id: 'abonnement', label: 'Abonnement' },
 ]
 
 export default function Manager() {
@@ -62,6 +64,7 @@ function ManagerSpace() {
         </div>
       )}
       {tab === 'ventes' && <Sales restaurant={restaurant} reload={reload} />}
+      {tab === 'abonnement' && <SubscriptionPanel restaurant={restaurant} />}
     </main>
   )
 }
