@@ -8,9 +8,13 @@ import RequireStaff from '../components/RequireStaff.jsx'
 import SubscriptionPanel from '../components/SubscriptionPanel.jsx'
 import { api } from '../lib/api/index.js'
 import { useData } from '../lib/useData.js'
+import ControlTower from './manager/ControlTower.jsx'
+import LoyaltyAdmin from './manager/LoyaltyAdmin.jsx'
 import { useNow } from '../lib/useStore.js'
 
 const TABS = [
+  { id: 'pilotage', label: 'Tour de contrôle' },
+  { id: 'fidelite', label: 'Fidélité' },
   { id: 'carte', label: 'Carte' },
   { id: 'creneaux', label: 'Créneaux' },
   { id: 'reglages', label: 'Réglages' },
@@ -30,7 +34,7 @@ function ManagerSpace() {
   const { slug } = useParams()
   const { data: restaurant, loading, reload } = useData(() => api.loadRestaurant(slug), [slug], { watch: (cb) => api.watch(null, cb) })
   // Retour de la vérification Stripe : on ouvre directement les réglages.
-  const [tab, setTab] = useState(() => (new URLSearchParams(window.location.search).has('stripe') ? 'reglages' : 'carte'))
+  const [tab, setTab] = useState(() => (new URLSearchParams(window.location.search).has('stripe') ? 'reglages' : 'pilotage'))
   if (loading) return <p>Chargement…</p>
   if (!restaurant) return <p>Restaurant introuvable.</p>
 
@@ -48,6 +52,8 @@ function ManagerSpace() {
           <button key={t.id} className={`btn sm ${tab === t.id ? '' : 'ghost'}`} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </nav>
+      {tab === 'pilotage' && <ControlTower restaurant={restaurant} goTo={setTab} />}
+      {tab === 'fidelite' && <LoyaltyAdmin restaurant={restaurant} reload={reload} />}
       {tab === 'carte' && <Menu restaurant={restaurant} reload={reload} />}
       {tab === 'creneaux' && <Slots restaurant={restaurant} reload={reload} />}
       {tab === 'reglages' && (
@@ -316,6 +322,8 @@ function Settings({ restaurant, reload }) {
 
 function Sales({ restaurant }) {
   const { data: all = [] } = useData(() => api.loadOrders(restaurant), [restaurant.id], { watch: (cb) => api.watch(restaurant, cb) })
+  const { data: groups = [] } = useData(() => api.loadGroups(restaurant), [restaurant.id])
+  const refunds = groups.flatMap((g) => g.members.filter((m) => m.refundDue).map((m) => ({ ...m, groupId: g.id })))
   const orders = all.filter((o) => o.paidAt).sort((a, b) => b.paidAt - a.paidAt)
   const total = orders.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.totalCents, 0)
   const exportCsv = () => {
@@ -333,6 +341,15 @@ function Sales({ restaurant }) {
         <h1 style={{ margin: 0, fontSize: 22 }}>Ventes en ligne · <span className="mono">{fmtPrice(total)}</span></h1>
         <button className="btn sm" onClick={exportCsv} disabled={!orders.length}>Exporter (CSV)</button>
       </div>
+      {refunds.length > 0 && (
+        <div className="alert stack" style={{ marginTop: 12 }}>
+          <strong>Parts de commande groupée à rembourser</strong>
+          <span className="small">La réservation a expiré avant que tout le groupe ait payé. Remboursez ces parts depuis votre tableau de bord Stripe (recherche par prénom ou montant).</span>
+          <ul className="plain">
+            {refunds.map((m) => <li key={m.id} className="small">{m.firstName} · <span className="mono">{fmtPrice(m.shareCents)}</span></li>)}
+          </ul>
+        </div>
+      )}
       <table style={{ marginTop: 12 }}>
         <thead><tr><th>N°</th><th>Prêt à</th><th>Mode</th><th>Statut</th><th>Total</th><th>En caisse</th></tr></thead>
         <tbody>

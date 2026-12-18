@@ -13,6 +13,8 @@ import Tracking from './pages/Tracking.jsx'
 import Kitchen from './pages/Kitchen.jsx'
 import Manager from './pages/Manager.jsx'
 import Admin from './pages/Admin.jsx'
+import GroupOrder, { GroupStart } from './pages/GroupOrder.jsx'
+import LoyaltyCard from './pages/LoyaltyCard.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -20,6 +22,9 @@ createRoot(document.getElementById('root')).render(
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/r/:slug" element={<ClientOrder />} />
+        <Route path="/r/:slug/groupe" element={<GroupStart />} />
+        <Route path="/groupe/:token" element={<GroupOrder />} />
+        <Route path="/carte/:token" element={<LoyaltyCard />} />
         <Route path="/suivi/:id" element={<Tracking />} />
         <Route path="/cuisine/:slug" element={<Kitchen />} />
         <Route path="/gerant/:slug" element={<Manager />} />

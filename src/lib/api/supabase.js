@@ -146,10 +146,16 @@ export async function loadOrders(restaurant) {
     cashedInRegister: o.cashed_in_register,
     arrivedAt: ms(o.arrived_at),
     paidAt: ms(o.paid_at),
+    subtotalCents: o.subtotal_cents ?? o.total_cents,
+    discountCents: o.discount_cents ?? 0,
+    cardId: o.card_id,
+    companyId: o.company_id,
+    rewardApplied: o.reward_applied,
+    groupId: o.group_id,
     payments: (o.order_payments ?? []).filter((p) => p.status === 'authorized' || p.status === 'succeeded')
       .map((p) => ({ kind: p.kind, amountCents: p.amount_cents, captured: p.status === 'succeeded' })),
     needsCapture: (o.order_payments ?? []).some((p) => p.status === 'authorized' && p.capture_manual),
-    lines: o.order_items.map((i) => ({ itemId: i.menu_item_id, name: i.name, qty: i.qty, priceCents: i.unit_price_cents, allergens: i.allergens })),
+    lines: o.order_items.map((i) => ({ itemId: i.menu_item_id, name: i.name, qty: i.qty, priceCents: i.unit_price_cents, allergens: i.allergens, forName: i.for_name })),
   }))
 }
 
@@ -317,4 +323,91 @@ export async function loadSubscription(restaurant) {
 }
 export async function redeemCode(restaurant, code) {
   return check(await sb.rpc('redeem_promo_code', { p_restaurant: restaurant.id, p_code: code }))
+}
+
+// ── Fidélité, entreprises voisines, commandes groupées ──
+// Le client agit uniquement par jetons secrets (carte, groupe, membre), via des fonctions SQL.
+const rpc = async (fn, args) => check(await sb.rpc(fn, args))
+
+export async function applyBenefits(ref, { cardToken, companyCode, useReward }) {
+  return rpc('apply_benefits', { p_token: ref, p_card_token: cardToken ?? null, p_company_code: companyCode ?? '', p_use_reward: Boolean(useReward) })
+}
+export async function loyaltyCard(token) {
+  return rpc('loyalty_card', { p_token: token })
+}
+export async function loyaltyJoin(ref, { firstName, email, reminder, loyaltyWording, reminderWording }) {
+  return rpc('loyalty_join', {
+    p_order_token: ref, p_first_name: firstName, p_email: email ?? '', p_reminder: Boolean(reminder),
+    p_loyalty_wording: loyaltyWording, p_reminder_wording: reminderWording ?? '',
+  })
+}
+export async function loyaltyUpdate(token, { email, reminder, wording }) {
+  return rpc('loyalty_update', { p_token: token, p_email: email ?? '', p_reminder: Boolean(reminder), p_wording: wording ?? '' })
+}
+export async function loyaltyForget(token) {
+  await rpc('loyalty_forget', { p_token: token })
+}
+
+export async function loadCards(restaurant) {
+  const rows = check(await sb.from('loyalty_cards').select('*').eq('restaurant_id', restaurant.id).order('last_visit_at', { ascending: false }))
+  return rows.map((c) => ({
+    id: c.id, firstName: c.first_name, email: c.email, reminderOptIn: c.reminder_opt_in, stamps: c.stamps,
+    stampsExpireAt: ms(c.stamps_expire_at), visits: c.visits, rewardsUsed: c.rewards_used,
+    lastVisitAt: ms(c.last_visit_at), createdAt: ms(c.created_at),
+  }))
+}
+export async function loadCompanies(restaurant) {
+  const rows = check(await sb.from('partner_companies').select('*').eq('restaurant_id', restaurant.id).order('created_at'))
+  return rows.map((c) => ({ id: c.id, name: c.name, code: c.code, discountPct: c.discount_pct, active: c.active, createdAt: ms(c.created_at) }))
+}
+export async function saveCompany(restaurant, c) {
+  const row = { restaurant_id: restaurant.id, name: c.name.trim(), code: c.code.trim().toUpperCase().replace(/\s+/g, ''), discount_pct: Number(c.discountPct) || 0, active: c.active }
+  const { error } = c.id ? await sb.from('partner_companies').update(row).eq('id', c.id) : await sb.from('partner_companies').insert(row)
+  if (error) throw new Error(error.code === '23505' ? 'Ce code est déjà utilisé.' : error.code === '23514' ? 'Code invalide : 3 à 20 lettres, chiffres ou tirets.' : error.message)
+}
+export async function deleteCompany(restaurant, id) {
+  check(await sb.from('partner_companies').delete().eq('id', id).eq('restaurant_id', restaurant.id))
+}
+export async function loadGroups(restaurant) {
+  const rows = check(await sb.from('order_groups').select('*, group_members(*)').eq('restaurant_id', restaurant.id).gte('created_at', new Date(Date.now() - 7 * 864e5).toISOString()))
+  return rows.map((g) => ({
+    id: g.id, status: g.status, payMode: g.pay_mode, orderId: g.order_id, createdAt: ms(g.created_at),
+    members: g.group_members.map((m) => ({ id: m.id, firstName: m.first_name, shareCents: m.share_cents, paidAt: ms(m.paid_at), refundDue: m.refund_due })),
+  }))
+}
+
+export async function groupCreate(restaurant, firstName, payMode) {
+  return rpc('group_create', { p_slug: restaurant.slug, p_first_name: firstName, p_pay_mode: payMode })
+}
+export async function groupJoin(groupToken, firstName) {
+  return rpc('group_join', { p_group_token: groupToken, p_first_name: firstName })
+}
+export async function groupSetLines(memberToken, lines, cardToken) {
+  return rpc('group_set_lines', { p_member_token: memberToken, p_lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty })), p_card_token: cardToken ?? null })
+}
+export async function groupLeave(memberToken) {
+  await rpc('group_leave', { p_member_token: memberToken })
+}
+export async function groupView(groupToken, memberToken) {
+  return rpc('group_view', { p_group_token: groupToken, p_member_token: memberToken })
+}
+export async function groupLock(memberToken, { readyMs, mode, companyCode }) {
+  return rpc('group_lock', { p_member_token: memberToken, p_ready: iso(readyMs), p_mode: mode, p_company_code: companyCode ?? '' })
+}
+export async function groupUnlock(memberToken) {
+  return rpc('group_unlock', { p_member_token: memberToken })
+}
+export async function groupCoverRest(memberToken) {
+  return rpc('group_cover_rest', { p_member_token: memberToken })
+}
+export async function groupPayTest(groupToken, memberId) {
+  return rpc('group_pay_test', { p_group_token: groupToken, p_member: memberId })
+}
+export async function startGroupPayment(groupToken, memberId) {
+  const { data, error } = await sb.functions.invoke('create-group-payment', { body: { groupToken, memberId } })
+  if (error && !data) {
+    const body = await error.context?.json?.().catch(() => null)
+    return body ?? { ok: false, reason: 'network' }
+  }
+  return data
 }
