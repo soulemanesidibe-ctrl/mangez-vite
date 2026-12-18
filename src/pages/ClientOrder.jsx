@@ -153,11 +153,6 @@ export default function ClientOrder() {
             </div>
           )}
           <p style={{ margin: '12px 0 0' }}>Choisissez vos plats, puis l'heure à laquelle vous voulez les trouver prêts.</p>
-          {restaurant.orderingSuspended && (
-            <div className="notice" role="status" style={{ marginTop: 12 }}>
-              La commande en ligne est momentanément indisponible dans ce restaurant. La carte reste consultable.
-            </div>
-          )}
           {categories.map((cat) => (
             <div key={cat}>
               <hr className="cut" />
