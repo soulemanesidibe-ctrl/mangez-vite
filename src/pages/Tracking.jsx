@@ -39,6 +39,9 @@ export default function Tracking() {
       </header>
       <section className="ticket stack">
         <div className="upper muted">{order.restaurantName}</div>
+        {order.status === 'held' && (
+          <div className="notice" role="status">Paiement en cours de confirmation par la banque. Cette page se met à jour toute seule.</div>
+        )}
         {cancelled ? (
           <div className="alert">Cette commande a été annulée.</div>
         ) : done ? (
@@ -101,6 +104,11 @@ export default function Tracking() {
           <span>Payé</span>
           <span className="mono">{fmtPrice(order.totalCents)}</span>
         </div>
+        {order.mealVoucherCents > 0 && (
+          <div className="small muted">
+            Dont <span className="mono">{fmtPrice(order.mealVoucherCents)}</span> en titre-restaurant, débités au lancement en cuisine.
+          </div>
+        )}
         <p className="small muted" style={{ margin: 0 }}>
           Gardez cette page ouverte : elle se met à jour toute seule. Annulation gratuite tant que la cuisine n'a pas lancé la préparation (règle à confirmer).
         </p>
