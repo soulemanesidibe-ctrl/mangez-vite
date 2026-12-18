@@ -118,6 +118,9 @@ const NEXT = { to_launch: 'preparing', scheduled: 'preparing', preparing: 'ready
 export async function advance(order) {
   check(await sb.rpc('advance_order', { p_order: order.id, p_to: NEXT[order.status] }))
 }
+export async function undoAdvance(order) {
+  check(await sb.rpc('undo_advance', { p_order: order.id }))
+}
 export async function setCashed(order, value) {
   check(await sb.rpc('set_cashed', { p_order: order.id, p_value: value }))
 }

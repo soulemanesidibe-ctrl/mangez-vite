@@ -46,7 +46,26 @@ function KitchenBoard() {
     return () => clearInterval(t)
   }, [restaurant?.id])
 
-  const act = (fn) => fn().then(reload).catch((e) => alert(e.message))
+  const [error, setError] = useState(null)
+  const act = (fn) => fn().then(reload).catch(() => setError('Action refusée. Vérifiez la connexion, puis réessayez.'))
+  // Défaire la dernière étape pendant 10 s : un doigt mouillé ne doit pas remettre une commande au mauvais client.
+  const [last, setLast] = useState(null)
+  useEffect(() => {
+    if (!last) return
+    const t = setTimeout(() => setLast(null), Math.max(0, last.until - Date.now()))
+    return () => clearTimeout(t)
+  }, [last])
+  const advance = (order) =>
+    api.advance(order).then(() => {
+      setError(null)
+      setLast({ order, label: DONE_LABEL[order.status], until: Date.now() + 10_000 })
+      reload()
+    }).catch(() => setError('Action refusée. Vérifiez la connexion, puis réessayez.'))
+  const undo = () => {
+    const { order } = last
+    setLast(null)
+    api.undoAdvance(order).then(reload).catch(() => setError(`Trop tard pour annuler la commande N° ${shortId(order.id)}. Corrigez-la à la main.`))
+  }
   const toLaunch = orders.filter((o) => o.status === 'to_launch')
 
   const [freshIds, setFreshIds] = useState(new Set())
@@ -96,7 +115,7 @@ function KitchenBoard() {
               </h2>
               <div className="stack">
                 {list.map((o) => (
-                  <Ticket key={o.id} order={o} now={now} restaurant={restaurant} act={act} fresh={freshIds.has(o.id)} />
+                  <Ticket key={o.id} order={o} now={now} restaurant={restaurant} act={act} advance={advance} fresh={freshIds.has(o.id)} />
                 ))}
                 {list.length === 0 && <p className="kds-empty">{EMPTY[c.id]}</p>}
               </div>
@@ -104,10 +123,26 @@ function KitchenBoard() {
           )
         })}
       </div>
+      <div className="kds-toast no-print" aria-live="polite">
+        {error && (
+          <div className="toast alert-toast" role="alert">
+            <span>{error}</span>
+            <button className="btn sm on-dark ghost" onClick={() => setError(null)}>Fermer</button>
+          </div>
+        )}
+        {last && (
+          <div className="toast">
+            <span>N° {shortId(last.order.id)} {last.label}. <span className="muted-dark">Annulable {Math.max(0, Math.ceil((last.until - now) / 1000))} s</span></span>
+            <button className="btn on-dark undo" onClick={undo}>Annuler</button>
+          </div>
+        )}
+      </div>
       <p className="sr-only" aria-live="assertive">{toLaunch.length ? `${toLaunch.length} commande${toLaunch.length > 1 ? 's' : ''} à lancer` : ''}</p>
     </div>
   )
 }
+
+const DONE_LABEL = { scheduled: 'lancée', to_launch: 'lancée', preparing: 'marquée prête', ready: 'remise au client' }
 
 const EMPTY = {
   scheduled: 'Aucune commande programmée.',
@@ -116,7 +151,7 @@ const EMPTY = {
   ready: 'Comptoir vide.',
 }
 
-function Ticket({ order, now, restaurant, act, fresh }) {
+function Ticket({ order, now, restaurant, act, advance, fresh }) {
   const expected = order.etaMs ?? order.readyMs
   const cls = { scheduled: 'upcoming', to_launch: 'go', ready: 'done' }[order.status] ?? ''
   const late = isLate(order, restaurant, now)
@@ -149,7 +184,7 @@ function Ticket({ order, now, restaurant, act, fresh }) {
             <span className="when" style={{ marginTop: 0 }}>Prêt pour <span className="mono">{fmtTime(expected)}</span></span>
             <span className="countdown" aria-label={`Client attendu dans ${left} minutes`}>{left}&nbsp;min</span>
           </div>
-          <button className="btn urgent block" onClick={() => act(() => api.advance(order))}>Lancer</button>
+          <button className="btn urgent block" onClick={() => advance(order)}>Lancer</button>
         </>
       )}
       {order.status === 'preparing' && (
@@ -158,7 +193,7 @@ function Ticket({ order, now, restaurant, act, fresh }) {
             <span className="when" style={{ marginTop: 0 }}>Prêt pour <span className="mono">{fmtTime(expected)}</span></span>
             <span className="countdown" aria-label={`Client attendu dans ${left} minutes`}>{left}&nbsp;min</span>
           </div>
-          <button className="btn ready block" onClick={() => act(() => api.advance(order))}>Prête</button>
+          <button className="btn ready block" onClick={() => advance(order)}>Prête</button>
         </>
       )}
       {order.status === 'ready' && (
@@ -172,7 +207,7 @@ function Ticket({ order, now, restaurant, act, fresh }) {
               <span className="when">Arrivée prévue <span className="mono">{fmtTime(expected)}</span></span>
             )}
           </div>
-          <button className="btn block" onClick={() => act(() => api.advance(order))} disabled={manualRegister && !order.cashedInRegister}>
+          <button className="btn block" onClick={() => advance(order)} disabled={manualRegister && !order.cashedInRegister}>
             Remise au client
           </button>
           {manualRegister && !order.cashedInRegister && <p className="small" style={{ margin: '6px 0 0' }}>Cochez d'abord « Encaissée dans la caisse ».</p>}

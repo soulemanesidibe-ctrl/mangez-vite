@@ -41,6 +41,9 @@ export async function loadOrders(restaurant) {
 export async function advance(order) {
   s.advance(order.id)
 }
+export async function undoAdvance(order) {
+  if (!s.undoAdvance(order.id)) throw new Error('undo_expired')
+}
 export async function setCashed(order, value) {
   s.setCashed(order.id, value)
 }
