@@ -4,7 +4,7 @@ import Logo from '../components/Logo.jsx'
 import { NotFound, TicketSkeleton } from '../components/Loading.jsx'
 import { allergenLabel } from '../lib/allergens.js'
 import { isLate } from '../lib/engine.js'
-import { fmtTime, minutesUntil, shortId } from '../lib/format.js'
+import { fmtPrice, fmtTime, minutesUntil, shortId } from '../lib/format.js'
 import RequireStaff from '../components/RequireStaff.jsx'
 import { api } from '../lib/api/index.js'
 import { useData } from '../lib/useData.js'
@@ -172,6 +172,15 @@ function Ticket({ order, now, restaurant, act, advance, fresh }) {
         ))}
       </ul>
       {allergens.length > 0 && <div className="allergens">Allergènes : {allergens.map(allergenLabel).join(', ')}</div>}
+      {order.payments?.some((p) => p.kind === 'meal_voucher') && (
+        // À reporter tel quel dans la caisse : deux modes de règlement distincts.
+        <div className="when">
+          Payé en ligne :{' '}
+          {order.payments.map((p, i) => (
+            <span key={i}>{i > 0 && ' + '}<span className="mono">{fmtPrice(p.amountCents)}</span> {p.kind === 'meal_voucher' ? 'titre-restaurant' : 'CB'}</span>
+          ))}
+        </div>
+      )}
 
       {order.status === 'scheduled' && (
         <div className="when">

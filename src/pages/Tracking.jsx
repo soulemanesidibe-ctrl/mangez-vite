@@ -41,6 +41,9 @@ export default function Tracking() {
       <section className="ticket stack">
         <div className="upper muted">{order.restaurantName}</div>
         <div aria-live="polite" className="stack">
+          {order.status === 'held' && (
+            <div className="notice" role="status">Paiement en cours de confirmation par la banque. Cette page se met à jour toute seule.</div>
+          )}
           {cancelled ? (
             <div className="alert"><strong>Commande annulée.</strong> Si vous n'êtes pas à l'origine de l'annulation, contactez le restaurant.</div>
           ) : done ? (
@@ -119,6 +122,11 @@ export default function Tracking() {
           <span>Payé TTC</span>
           <span className="mono">{fmtPrice(order.totalCents)}</span>
         </div>
+        {order.mealVoucherCents > 0 && (
+          <div className="small muted">
+            Dont <span className="mono">{fmtPrice(order.mealVoucherCents)}</span> en titre-restaurant, débités au lancement en cuisine.
+          </div>
+        )}
         <p className="small muted" style={{ margin: 0 }}>
           Cette page se met à jour toute seule : gardez-la ouverte ou ajoutez-la à vos favoris. Annulation gratuite tant que la cuisine n'a pas lancé la préparation (règle à confirmer).
         </p>
