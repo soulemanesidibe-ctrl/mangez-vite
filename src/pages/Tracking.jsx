@@ -1,5 +1,10 @@
-import { useParams } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
+import LoyaltyJoin from '../components/LoyaltyJoin.jsx'
+import StampCard from '../components/StampCard.jsx'
+import { getCardToken } from '../lib/cardStore.js'
+import { LOYALTY_DEFAULTS, cardStatus, loyaltySettings } from '../lib/loyalty.js'
 import { fmtPrice, fmtTime, minutesUntil, shortId } from '../lib/format.js'
 import { api } from '../lib/api/index.js'
 import { useData } from '../lib/useData.js'
@@ -100,6 +105,12 @@ export default function Tracking() {
             <span className="mono">{fmtPrice(l.priceCents * l.qty)}</span>
           </div>
         ))}
+        {order.lines.reduce((t, l) => t + l.priceCents * l.qty, 0) > order.totalCents && (
+          <div className="row between small">
+            <span>Remises</span>
+            <span className="mono">−{fmtPrice(order.lines.reduce((t, l) => t + l.priceCents * l.qty, 0) - order.totalCents)}</span>
+          </div>
+        )}
         <div className="row between" style={{ fontWeight: 900 }}>
           <span>Payé</span>
           <span className="mono">{fmtPrice(order.totalCents)}</span>
@@ -113,6 +124,34 @@ export default function Tracking() {
           Gardez cette page ouverte : elle se met à jour toute seule. Annulation gratuite tant que la cuisine n'a pas lancé la préparation (règle à confirmer).
         </p>
       </section>
+      {(order.paid ?? Boolean(order.paidAt)) && !cancelled && <Loyalty order={order} orderRef={id} />}
     </main>
+  )
+}
+
+// Après le paiement : adhésion à la carte, ou état de la carte déjà gardée sur ce téléphone.
+function Loyalty({ order, orderRef }) {
+  const slug = order.restaurantSlug
+  const [token, setToken] = useState(() => getCardToken(slug))
+  const { data: restaurant } = useData(() => api.loadRestaurant(slug), [slug])
+  const { data: card } = useData(() => (token ? api.loyaltyCard(token) : null), [token], { watch: localWatch, poll: 15000 })
+  if (!restaurant) return null
+  const settings = loyaltySettings(restaurant)
+  if (!settings.enabled) return null
+  if (token && card) {
+    const s = { ...LOYALTY_DEFAULTS, ...card.loyalty }
+    const st = cardStatus(card, s, Date.now())
+    return (
+      <section className="ticket stack" style={{ marginTop: 24 }}>
+        <StampCard stamps={st.stamps} goal={s.goal} settings={s} expiresAt={card.stampsExpireAt} compact />
+        <Link className="small" to={`/carte/${token}`}>Gérer ma carte et mes rappels</Link>
+      </section>
+    )
+  }
+  if (token) return null
+  return (
+    <section className="ticket" style={{ marginTop: 24 }}>
+      <LoyaltyJoin orderRef={orderRef} restaurantSlug={slug} restaurantName={order.restaurantName} settings={settings} firstName={order.customer?.firstName} onJoined={setToken} />
+    </section>
   )
 }

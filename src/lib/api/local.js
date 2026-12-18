@@ -88,3 +88,66 @@ export function onAuth() {
 export async function resetDemo() {
   s.resetDemo()
 }
+
+// ── Fidélité, entreprises voisines, commandes groupées ──
+export async function applyBenefits(ref, opts) {
+  return s.applyBenefits(ref, opts)
+}
+export async function loyaltyCard(token) {
+  return s.loyaltyCard(token)
+}
+export async function loyaltyJoin(ref, data) {
+  return s.loyaltyJoin(ref, data)
+}
+export async function loyaltyUpdate(token, data) {
+  return s.loyaltyUpdate(token, data)
+}
+export async function loyaltyForget(token) {
+  s.loyaltyForget(token)
+}
+export async function loadCards(restaurant) {
+  return s.restaurantCards(restaurant.id)
+}
+export async function loadCompanies(restaurant) {
+  return s.restaurantCompanies(restaurant.id)
+}
+export async function saveCompany(restaurant, company) {
+  const res = s.saveCompany(restaurant.id, company)
+  if (!res.ok) throw new Error(res.reason === 'duplicate_code' ? 'Ce code est déjà utilisé.' : 'Code invalide : 3 à 20 lettres, chiffres ou tirets.')
+}
+export async function deleteCompany(_restaurant, id) {
+  s.deleteCompany(id)
+}
+export async function loadGroups(restaurant) {
+  return s.restaurantGroups(restaurant.id)
+}
+export async function groupCreate(restaurant, firstName, payMode) {
+  return s.groupCreate(restaurant.slug, firstName, payMode)
+}
+export async function groupJoin(groupToken, firstName) {
+  return s.groupJoin(groupToken, firstName)
+}
+export async function groupSetLines(memberToken, lines, cardToken) {
+  return s.groupSetLines(memberToken, lines, cardToken)
+}
+export async function groupLeave(memberToken) {
+  s.groupLeave(memberToken)
+}
+export async function groupView(groupToken, memberToken) {
+  return s.groupView(groupToken, memberToken)
+}
+export async function groupLock(memberToken, opts) {
+  return s.groupLock(memberToken, opts)
+}
+export async function groupUnlock(memberToken) {
+  return s.groupUnlock(memberToken)
+}
+export async function groupCoverRest(memberToken) {
+  return s.groupCoverRest(memberToken)
+}
+export async function groupPayTest(groupToken, memberId) {
+  return s.groupPayShare(groupToken, memberId)
+}
+export async function startGroupPayment() {
+  return { ok: false, reason: 'payments_disabled' }
+}
