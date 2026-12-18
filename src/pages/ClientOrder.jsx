@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
 import { NotFound, TicketSkeleton } from '../components/Loading.jsx'
+import StampCard from '../components/StampCard.jsx'
+import { getCardToken, setCardToken } from '../lib/cardStore.js'
+import { cardStatus, loyaltySettings, rewardLabel } from '../lib/loyalty.js'
 import StripePay, { onlinePaymentsConfigured } from '../components/StripePay.jsx'
 import { allergenLabel } from '../lib/allergens.js'
 import { api } from '../lib/api/index.js'
@@ -39,6 +42,12 @@ export default function ClientOrder() {
   const [partIndex, setPartIndex] = useState(0)
   const [useMeal, setUseMeal] = useState(false)
   const [mealEuros, setMealEuros] = useState('')
+  // Avantages : carte de fidélité gardée sur ce téléphone, code entreprise voisine.
+  const [card, setCard] = useState(null)
+  const [priced, setPriced] = useState(null)
+  const [companyCode, setCompanyCode] = useState('')
+  const [useReward, setUseReward] = useState(false)
+  const [benefitError, setBenefitError] = useState(null)
 
   // Chaque étape repart du haut : sur mobile, on ne doit pas arriver au milieu de la liste des horaires.
   useEffect(() => {
@@ -59,7 +68,11 @@ export default function ClientOrder() {
   if (loading) return <TicketSkeleton label="Chargement de la carte…" />
   if (!restaurant) return <NotFound title="Restaurant introuvable"><p className="muted">Vérifiez le lien reçu ou scanné : il ne correspond à aucun restaurant ouvert à la commande.</p></NotFound>
 
-  const total = lines.reduce((s, l) => s + l.priceCents * l.qty, 0)
+  const subtotal = lines.reduce((s, l) => s + l.priceCents * l.qty, 0)
+  // Prix affiché = prix payé : le total vient du serveur dès qu'une remise est appliquée.
+  const total = priced?.total ?? subtotal
+  const loyalty = loyaltySettings(restaurant)
+  const cardState = card ? cardStatus(card, { ...loyalty, ...card.loyalty }, now) : null
   const count = lines.reduce((s, l) => s + l.qty, 0)
   const options = lines.length ? readyOptions({ restaurant, orders, lines, nowMs: now }) : []
   const rank = (c) => (CATEGORY_ORDER.indexOf(c) + 1 || 99)
@@ -82,11 +95,48 @@ export default function ClientOrder() {
       setRefusal(null)
       setReadyMs(ms)
       setHeld(res)
+      setPriced(null)
+      setUseReward(false)
       setStep('pay')
+      await loadCard(res.ref)
     } catch {
       setRefusal({ reason: 'network' })
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function loadCard(ref) {
+    const token = getCardToken(slug)
+    if (!token || !loyalty.enabled) return
+    const c = await api.loyaltyCard(token).catch(() => null)
+    if (!c) {
+      setCardToken(slug, null)
+      return
+    }
+    setCard(c)
+    // Rattache la commande à la carte : le passage sera compté au paiement.
+    const res = await api.applyBenefits(ref, { cardToken: token, companyCode: '', useReward: false }).catch(() => null)
+    if (res?.ok) setPriced(res)
+  }
+
+  async function applyBenefits(next = {}) {
+    const opts = { cardToken: card?.token ?? null, companyCode, useReward, ...next }
+    setBenefitError(null)
+    try {
+      const res = await api.applyBenefits(held.ref, opts)
+      if (!res.ok) {
+        if (res.reason === 'unknown_code') setBenefitError('Code entreprise inconnu ou expiré.')
+        else if (res.reason === 'not_held') expired()
+        return
+      }
+      setPriced(res)
+      if (opts.useReward && !res.rewardDiscount) {
+        setUseReward(false)
+        setBenefitError(res.reason === 'min_amount' ? 'Ajoutez un article : le reste à payer doit dépasser 0,50 € pour utiliser la récompense.' : 'Récompense indisponible.')
+      }
+    } catch {
+      setBenefitError('Connexion impossible. Réessayez.')
     }
   }
 
@@ -95,6 +145,7 @@ export default function ClientOrder() {
     setHeld(null)
     setIntent(null)
     setPartIndex(0)
+    setPriced(null)
     reloadLoads()
     setStep(step === 'pay' ? 'time' : 'menu')
   }
@@ -162,6 +213,7 @@ export default function ClientOrder() {
             <h1 style={{ margin: '0 0 4px' }}>{restaurant.name}</h1>
             <p className="muted small" style={{ margin: 0 }}>{restaurant.address}</p>
             <p style={{ margin: '12px 0 0' }}>Choisissez vos plats, puis l'heure à laquelle vous voulez les trouver prêts.</p>
+            <Link className="btn sm ghost" style={{ marginTop: 12 }} to={`/r/${slug}/groupe`}>Commander pour le bureau, à plusieurs</Link>
             {categories.map((cat) => (
               <div key={cat} id={`cat-${slugify(cat)}`}>
                 <hr className="cut" />
@@ -245,10 +297,48 @@ export default function ClientOrder() {
               <span className="mono">{fmtPrice(l.priceCents * l.qty)}</span>
             </div>
           ))}
+          {priced?.companyDiscount > 0 && (
+            <div className="row between">
+              <span>Remise {priced.companyName}</span>
+              <span className="mono">−{fmtPrice(priced.companyDiscount)}</span>
+            </div>
+          )}
+          {priced?.rewardDiscount > 0 && (
+            <div className="row between">
+              <span>Fidélité : {rewardLabel({ ...loyalty, ...card?.loyalty })}</span>
+              <span className="mono">−{fmtPrice(priced.rewardDiscount)}</span>
+            </div>
+          )}
           <div className="row between" style={{ fontWeight: 900 }}>
             <span>Total TTC</span>
             <span className="mono">{fmtPrice(total)}</span>
           </div>
+          {!intent && (
+            <details className="benefits" open={Boolean(card) || undefined}>
+              <summary>Carte de fidélité, code entreprise</summary>
+              <div className="stack" style={{ marginTop: 12 }}>
+                {card && cardState && (
+                  <>
+                    <StampCard stamps={cardState.stamps} goal={cardState.goal} settings={{ ...loyalty, ...card.loyalty }} compact />
+                    {cardState.rewardReady && (
+                      <label className="check">
+                        <input type="checkbox" checked={useReward} onChange={(e) => { setUseReward(e.target.checked); applyBenefits({ useReward: e.target.checked }) }} />
+                        <span>Utiliser ma récompense maintenant</span>
+                      </label>
+                    )}
+                  </>
+                )}
+                <div className="row" style={{ alignItems: 'flex-end' }}>
+                  <label className="field grow">
+                    <span>Code de votre entreprise</span>
+                    <input className="input mono" autoCapitalize="characters" autoComplete="off" value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
+                  </label>
+                  <button type="button" className="btn ghost" onClick={() => applyBenefits()} disabled={!companyCode.trim()}>Appliquer</button>
+                </div>
+                {benefitError && <div className="alert small" role="alert">{benefitError}</div>}
+              </div>
+            </details>
+          )}
           <hr className="cut" />
           <div className="notice small">
             <strong>Allergènes de votre commande :</strong>{' '}
