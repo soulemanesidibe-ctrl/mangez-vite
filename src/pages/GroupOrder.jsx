@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
+import { TicketSkeleton } from '../components/Loading.jsx'
 import StripePay, { onlinePaymentsConfigured } from '../components/StripePay.jsx'
 import { allergenLabel } from '../lib/allergens.js'
 import { api } from '../lib/api/index.js'
@@ -20,7 +21,7 @@ export function GroupStart() {
   const { data: restaurant, loading } = useData(() => api.loadRestaurant(slug), [slug])
   const [form, setForm] = useState({ firstName: '', payMode: 'split' })
   const [error, setError] = useState(null)
-  if (loading) return <main className="client"><p>Chargement…</p></main>
+  if (loading) return <TicketSkeleton />
   if (!restaurant) return <main className="client"><p>Restaurant introuvable.</p></main>
 
   async function submit(e) {
@@ -76,7 +77,7 @@ export default function GroupOrder() {
   )
 
   if (!memberToken) return <JoinGroup token={token} onJoined={setMember} />
-  if (loading) return <main className="client"><p>Chargement…</p></main>
+  if (loading) return <TicketSkeleton />
   if (!view) return <JoinGroup token={token} onJoined={setMember} />
   return <GroupBoard view={view} token={token} memberToken={memberToken} now={now} reload={reload} />
 }

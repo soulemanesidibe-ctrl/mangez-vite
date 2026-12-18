@@ -143,6 +143,19 @@ export function advance(id, now = Date.now()) {
   })
 }
 
+// Annuler la dernière étape dans les secondes qui suivent (même règle que undo_advance en base).
+export function undoAdvance(id, now = Date.now()) {
+  let ok = false
+  patchOrder(id, (o) => {
+    const stampKey = { preparing: 'startedAt', ready: 'readyAt', handed_over: 'handedAt' }[o.status]
+    if (!stampKey || !o[stampKey] || now - o[stampKey] > 15_000) return o
+    ok = true
+    const prev = o.status === 'preparing' ? (o.launchAt <= now ? 'to_launch' : 'scheduled') : o.status === 'ready' ? 'preparing' : 'ready'
+    return { ...o, status: prev, [stampKey]: null, events: event(o, 'undo', now) }
+  })
+  return ok
+}
+
 export function cancelOrder(id, now = Date.now()) {
   patchOrder(id, (o) => ({ ...o, status: 'cancelled', events: event(o, 'cancelled', now) }))
   onCancelled(getOrder(id))

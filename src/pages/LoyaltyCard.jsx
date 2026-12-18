@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import Logo from '../components/Logo.jsx'
+import { TicketSkeleton } from '../components/Loading.jsx'
 import StampCard from '../components/StampCard.jsx'
 import { api } from '../lib/api/index.js'
 import { getCardToken, setCardToken } from '../lib/cardStore.js'
@@ -37,7 +38,7 @@ export default function LoyaltyCard() {
     }
   }, [card?.token])
 
-  if (loading) return <main className="client"><p>Chargement…</p></main>
+  if (loading) return <TicketSkeleton />
   if (gone) {
     return (
       <main className="client">

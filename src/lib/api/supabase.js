@@ -168,6 +168,9 @@ export async function advance(order) {
     await sb.functions.invoke('capture-payments', { body: { orderId: order.id } }).catch(() => {})
   }
 }
+export async function undoAdvance(order) {
+  check(await sb.rpc('undo_advance', { p_order: order.id }))
+}
 export async function setCashed(order, value) {
   check(await sb.rpc('set_cashed', { p_order: order.id, p_value: value }))
 }

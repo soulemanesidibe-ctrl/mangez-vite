@@ -8,14 +8,23 @@ description: Design UI/UX de MANGEZ VITE ! (charte, design system, contraintes d
 Pour l'exécution méthodique (audit, critique, polish), utiliser `impeccable`, `ux-review`,
 `design-critique` ou `accessibility-review` en complément.
 
-## Charte graphique : À DÉFINIR
+## Charte graphique : piste B « Bon de cuisine » (choisie le 17/12/2026)
 
-Aucune charte n'existe encore. Tant qu'elle n'est pas validée par Soulemane :
-- ne pas inventer de logo ni de couleurs « définitives » ; proposer 2 ou 3 pistes et les faire choisir ;
-- une fois validée, la recopier ici (tokens couleur, polices, rayons, ombres) et **n'utiliser que ces valeurs**.
+Source unique : les variables de `src/styles.css`. N'utiliser que ces valeurs.
 
-Piste de cadrage : une couleur d'action unique et très contrastée, un rouge réservé aux urgences
-cuisine (retard, commande à lancer maintenant), des polices lisibles à distance.
+| Jeton | Valeur | Usage |
+|---|---|---|
+| `--ink` | `#141414` | texte, boutons d'action, bordures |
+| `--paper` | `#FFFFFF` | tickets (fond des contenus) |
+| `--inox` / `--inox-deep` | `#E7E6E2` / `#D6D5D0` | fond de page, états désactivés, rails |
+| `--urgent` | `#D7261E` | **réservé à l'urgence** : commande à lancer, retard, créneau fermé ou complet, erreur |
+| `--ready` | `#1E7A46` | « Prête », remise possible |
+| `--muted` | `#5B5A56` | texte secondaire (6,9:1 sur blanc) |
+
+- Polices : Schibsted Grotesk pour tout le texte ; Martian Mono **seulement** pour heures, prix, numéros (classe `.mono`, insécable, `word-spacing` resserré).
+- Heures via `fmtTime()` (espaces insécables, jamais coupées). Montants via `fmtPrice()`.
+- Composants : `.ticket` (bord dentelé), `.cut` (pointillé), `.btn` (+ `ghost`, `ready`, `urgent`, `sm`, `lg`, `block`), `.chip`, `.alert`, `.notice`, `.check` (case + libellé, 44 px), squelette `TicketSkeleton` (`src/components/Loading.jsx`).
+- Logo : « MANGEZ VITE! » avec le « ! » rouge ; il ne se coupe jamais.
 
 ## Trois surfaces, trois contraintes
 
