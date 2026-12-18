@@ -1,5 +1,6 @@
 // Adaptateur « démo locale » : tout reste dans le navigateur (voir ../store.js).
 import * as s from '../store.js'
+import * as a from '../adminStore.js'
 
 export const mode = 'local'
 
@@ -19,6 +20,7 @@ export async function loadPublicOrders(restaurant) {
   return s.restaurantOrders(restaurant.id)
 }
 export async function placeOrder({ restaurant, lines, readyMs, mode: m, customer }) {
+  if (s.getRestaurant(restaurant.slug)?.orderingSuspended) return { ok: false, reason: 'suspended' }
   const res = s.createOrder({ restaurant, lines, readyMs, mode: m, customer })
   return res.ok ? { ok: true, ref: res.order.id, holdUntil: res.order.holdUntil } : { ok: false, reason: res.reason }
 }
@@ -87,6 +89,40 @@ export function onAuth() {
 }
 export async function resetDemo() {
   s.resetDemo()
+  a.reset()
+}
+
+// Administration MANGEZ VITE ! (démo : tout visiteur est considéré comme membre de l'équipe).
+export async function isPlatformAdmin() {
+  return true
+}
+export async function adminOverview() {
+  return a.overview()
+}
+export async function adminSetSubscription(restaurantId, patch) {
+  a.setSubscription(restaurantId, patch)
+}
+export async function adminCodes() {
+  return a.codes()
+}
+export async function adminCreateCode(draft) {
+  a.createCode(draft)
+}
+export async function adminSetCodeActive(id, active) {
+  a.setCodeActive(id, active)
+}
+export async function adminAudit() {
+  const names = Object.fromEntries(a.overview().map((r) => [r.id, r.name]))
+  return a.audit().map((e) => ({ ...e, restaurantName: names[e.restaurantId] }))
+}
+export function adminWatch(cb) {
+  return a.subscribe(cb)
+}
+export async function loadSubscription(restaurant) {
+  return a.subscriptionOf(restaurant.id)
+}
+export async function redeemCode(restaurant, code) {
+  return a.redeemCode(restaurant.id, code)
 }
 
 // ── Fidélité, entreprises voisines, commandes groupées ──

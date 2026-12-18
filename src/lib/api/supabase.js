@@ -43,6 +43,7 @@ export async function loadRestaurant(slug) {
     capacityRules: [],
     closedSlots: (r.closed_slots ?? []).map(ms),
     cashRegister: r.cash_register,
+    orderingSuspended: !!r.ordering_suspended,
     paymentsEnabled: Boolean(r.psp_account_id && r.psp_charges_enabled),
     pspAccountId: r.psp_account_id,
     allowTestPayments: r.allow_test_payments,
@@ -62,16 +63,17 @@ export async function loadPublicOrders(restaurant) {
 }
 
 export async function placeOrder({ restaurant, lines, readyMs, mode: m, customer }) {
-  const res = check(
-    await sb.rpc('place_order', {
-      p_slug: restaurant.slug,
-      p_lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty })),
-      p_ready: iso(readyMs),
-      p_mode: m,
-      p_first_name: customer.firstName,
-      p_phone: customer.phone,
-    }),
-  )
+  const call = await sb.rpc('place_order', {
+    p_slug: restaurant.slug,
+    p_lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty })),
+    p_ready: iso(readyMs),
+    p_mode: m,
+    p_first_name: customer.firstName,
+    p_phone: customer.phone,
+  })
+  // Restaurant suspendu par MANGEZ VITE ! : refus posé par un déclencheur en base.
+  if (call.error?.message?.includes('restaurant_suspended')) return { ok: false, reason: 'suspended' }
+  const res = check(call)
   return res.ok ? { ok: true, ref: res.token, holdUntil: res.holdUntil } : { ok: false, reason: res.reason }
 }
 
@@ -239,6 +241,89 @@ export function onAuth(cb) {
   return () => data.subscription.unsubscribe()
 }
 export async function resetDemo() {}
+
+// Administration MANGEZ VITE ! — réservée aux comptes de platform_admins (vérifié en base).
+const at = (v) => (v ? Date.parse(v) : null)
+const toIso = (v) => (v ? new Date(v).toISOString() : null)
+
+export async function isPlatformAdmin() {
+  const { data, error } = await sb.rpc('is_platform_admin')
+  return !error && data === true
+}
+export async function adminOverview() {
+  return check(await sb.rpc('admin_overview'))
+}
+export async function adminSetSubscription(restaurantId, p) {
+  check(
+    await sb.rpc('admin_set_subscription', {
+      p_restaurant: restaurantId,
+      p_status: p.status,
+      p_trial_ends_at: toIso(p.trialEndsAt),
+      p_current_period_end: toIso(p.currentPeriodEnd),
+      p_plan: p.plan ?? null,
+      p_monthly_price_cents: p.monthlyPriceCents ?? null,
+      p_note: p.note ?? null,
+      p_cancel_reason: p.status === 'cancelled' ? p.cancelReason ?? null : null,
+    }),
+  )
+}
+export async function adminCodes() {
+  const rows = check(await sb.from('promo_codes').select('*').order('created_at', { ascending: false }))
+  return rows.map((c) => ({
+    id: c.id,
+    code: c.code,
+    kind: c.kind,
+    trialDays: c.trial_days,
+    discountPct: c.discount_pct,
+    discountMonths: c.discount_months,
+    maxRedemptions: c.max_redemptions,
+    redeemedCount: c.redeemed_count,
+    expiresAt: at(c.expires_at),
+    active: c.active,
+    note: c.note,
+    createdAt: at(c.created_at),
+  }))
+}
+export async function adminCreateCode(d) {
+  check(
+    await sb.rpc('admin_create_code', {
+      p_code: d.code,
+      p_kind: d.kind,
+      p_trial_days: d.trialDays ?? null,
+      p_discount_pct: d.discountPct ?? null,
+      p_discount_months: d.discountMonths ?? null,
+      p_max_redemptions: d.maxRedemptions ?? null,
+      p_expires_at: toIso(d.expiresAt),
+      p_note: d.note ?? null,
+    }),
+  )
+}
+export async function adminSetCodeActive(id, active) {
+  check(await sb.rpc('admin_set_code_active', { p_code: id, p_active: active }))
+}
+export async function adminAudit() {
+  const rows = check(await sb.from('admin_audit').select('*, restaurants(name)').order('at', { ascending: false }).limit(200))
+  return rows.map((e) => ({ id: e.id, actor: e.actor, action: e.action, restaurantId: e.restaurant_id, restaurantName: e.restaurants?.name, details: e.details, at: at(e.at) }))
+}
+export function adminWatch() {
+  return () => {}
+}
+export async function loadSubscription(restaurant) {
+  const s = check(await sb.from('subscriptions').select('*').eq('restaurant_id', restaurant.id).maybeSingle())
+  if (!s) return null
+  return {
+    status: s.status,
+    plan: s.plan,
+    monthlyPriceCents: s.monthly_price_cents,
+    trialEndsAt: at(s.trial_ends_at),
+    currentPeriodEnd: at(s.current_period_end),
+    discountPct: s.discount_pct,
+    discountUntil: at(s.discount_until),
+  }
+}
+export async function redeemCode(restaurant, code) {
+  return check(await sb.rpc('redeem_promo_code', { p_restaurant: restaurant.id, p_code: code }))
+}
 
 // ── Fidélité, entreprises voisines, commandes groupées ──
 // Le client agit uniquement par jetons secrets (carte, groupe, membre), via des fonctions SQL.
